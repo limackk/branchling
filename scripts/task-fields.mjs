@@ -743,6 +743,13 @@ export const FIELD_SHAPES = [
   // dictionary; `conflict_group_from` in config.yaml supplies one for the
   // tasks that name none.
   { key: "conflict_group", label: "Conflict group", kind: "list", style: "inline", itemHint: "module" },
+  // WHERE AN INVARIANT TASK'S CHANGE MAY LAND (TL-749): globs relative to the
+  // repository root, which `done` holds the files of the task's commits to
+  // when an entry declares `kind: invariant`. A field of the task, not a key
+  // of one entry, because the rule is about the change as a whole; the seal
+  // binds it with the entries, so a wider glob written after the approval is
+  // an amendment, whichever door wrote it.
+  { key: "paths", label: "Paths", kind: "list", style: "inline", itemHint: "src/**" },
 ];
 
 /**
@@ -778,7 +785,7 @@ export const WAVE_HINT_FIELD = "wave_hint";
 export const FRONTMATTER_ORDER = [
   "id", "title", "type", "labels", "board", "epic", "release", "target", "priority", "status",
   "owner", "role", "conflict_group", "estimate", "confidence", "created", "updated",
-  "blocked_by", "blocks", "related_docs", WAVE_HINT_FIELD, "verification",
+  "blocked_by", "blocks", "related_docs", WAVE_HINT_FIELD, "paths", "verification",
 ];
 
 /** The fields a parsed task carries and the history compares. */
@@ -1044,6 +1051,9 @@ export function extractMeta(frontmatter) {
     blocks: getInlineList("blocks"),
     related_docs: getBlockList("related_docs"),
     conflict_group: getInlineList("conflict_group"),
+    // Inline as `set` writes it, or a block list as a person may: the contract
+    // reader (`parsePaths`) accepts both, and the history must see both.
+    paths: getInlineList("paths").length ? getInlineList("paths") : getBlockList("paths"),
     wave_hint: get(WAVE_HINT_FIELD) || "",
   };
 }

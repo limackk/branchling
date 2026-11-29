@@ -52,6 +52,7 @@
 // it, which is exactly the class of bug that module was extracted to end.
 import { stripComment, unquote } from "./task-fields.mjs";
 import { contentColumn, fencedLines, indentOf } from "./markdown-fence.mjs";
+import { contractKindProblems, entryKindProblems, parsePaths } from "./contract-kinds.mjs";
 
 /** The heading that opens the criteria list. Part of the FORMAT (`_template.md`
  *  writes it), so it belongs in the code — unlike statuses or labels, which are
@@ -74,8 +75,11 @@ export const PROOF_ID = /^[a-z0-9][a-z0-9-]*$/;
  *  `manual:` is here because the backlog already uses it for what no command can
  *  check (TL-82 designs the confirmation it will require). This parser only
  *  has to agree that such an entry EXISTS and may be pointed at; whether a
- *  manual entry counts as passed is a decision at closing time, not here. */
-const VERIFICATION_KEYS = ["id", "bash", "manual"];
+ *  manual entry counts as passed is a decision at closing time, not here.
+ *
+ *  `kind:` says how the entry proves the task (TL-749); its values and the
+ *  rules `done` attaches to them are `contract-kinds.mjs`'s. */
+const VERIFICATION_KEYS = ["id", "bash", "manual", "kind"];
 
 /**
  * The command `_template.md` writes into its `verification:` example.
@@ -131,18 +135,23 @@ export function isTemplateCriterion(item) {
  * The `verification:` entries, in file order.
  *
  * @param {string} frontmatter the block between the `---` markers
- * @returns {{entries: Array<{id: string|null, bash: string|null, manual: string|null, line: number}>, problems: string[]}}
+ * `kind` is the entry's contract kind (TL-749), null when it declares none;
+ * `paths` is the task's `paths:` field, read here because an invariant entry
+ * is unreadable without it.
+ *
+ * @returns {{entries: Array<{id: string|null, bash: string|null, manual: string|null, kind: string|null, line: number}>, problems: string[], paths: string[]}}
  */
 export function parseVerification(frontmatter) {
   const lines = String(frontmatter || "").split(/\r?\n/);
   const entries = [];
   const problems = [];
+  const { paths, problems: pathProblems } = parsePaths(frontmatter);
 
   let start = -1;
   for (let i = 0; i < lines.length; i++) {
     if (/^verification:\s*(#.*)?$/.test(lines[i])) { start = i + 1; break; }
   }
-  if (start < 0) return { entries, problems };
+  if (start < 0) return { entries, problems, paths };
 
   let current = null;
   for (let i = start; i < lines.length; i++) {
@@ -169,7 +178,7 @@ export function parseVerification(frontmatter) {
     const item = raw.match(/^\s*-\s*(.*)$/);
     const text = item ? item[1] : raw.trim();
     if (item) {
-      current = { id: null, bash: null, manual: null, line: i };
+      current = { id: null, bash: null, manual: null, kind: null, line: i };
       entries.push(current);
     }
     if (!current) continue;
@@ -196,7 +205,13 @@ export function parseVerification(frontmatter) {
     if (e.id !== null && !PROOF_ID.test(e.id)) {
       problems.push(`verification: \`id: ${e.id}\` — expecting lower case letters, digits and dashes`);
     }
+    problems.push(...entryKindProblems(e));
   }
+  // `paths:` is read as globs only for a contract that declares a kind: a
+  // backlog may already hold a field of that name for its own purposes, and
+  // an entry with no kind must close as it did before kinds existed.
+  if (entries.some((e) => e.kind !== null)) problems.push(...pathProblems);
+  problems.push(...contractKindProblems(entries, paths));
 
   const seen = new Set();
   for (const e of entries) {
@@ -205,7 +220,7 @@ export function parseVerification(frontmatter) {
     seen.add(e.id);
   }
 
-  return { entries, problems };
+  return { entries, problems, paths };
 }
 
 /**

@@ -80,6 +80,7 @@ import { fileURLToPath } from "node:url";
 import { COMMANDS } from "./cli.mjs";
 import { DEFAULTS, loadConfig, loadConfigOrExit } from "./config.mjs";
 import { parseVerification } from "./criteria.mjs";
+import { contractKindProblems, entryKindProblems, parsePaths } from "./contract-kinds.mjs";
 import { backlogPaths, resolveBacklogDir, takeDirFlag } from "./paths.mjs";
 import { PRODUCT_NAME } from "./product.mjs";
 import { readTaskRecords } from "./task-select.mjs";
@@ -158,6 +159,11 @@ export function auditOpenContracts(backlogDir, tasksDir = backlogPaths(backlogDi
   const verbs = subcommands();
   const programs = new Set(config.contractPrograms || []);
   const findings = [];
+  // What a declared contract kind needs and does not have (TL-749): an unknown
+  // kind, a kind on the wrong half of an entry, an invariant entry with no
+  // `paths:` or a glob that leaves the repository. Each is an instruction
+  // `done` would refuse to follow, the same family as a command nobody can run.
+  const kindFindings = [];
   let entriesChecked = 0;
   let tasksChecked = 0;
   for (const record of readTaskRecords(tasksDir, config.taskId.file)) {
@@ -166,14 +172,19 @@ export function auditOpenContracts(backlogDir, tasksDir = backlogPaths(backlogDi
     const file = join(tasksDir, String(record.file).replace(/^tasks\//, ""));
     const raw = readFileSync(file, "utf8");
     const frontmatter = (raw.match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1] || "";
-    for (const entry of parseVerification(frontmatter).entries) {
+    const parsed = parseVerification(frontmatter);
+    const paths = parsePaths(frontmatter);
+    const kindProblems = parsed.entries.flatMap(entryKindProblems)
+      .concat(parsed.entries.some((e) => e.kind) ? paths.problems : [], contractKindProblems(parsed.entries, paths.paths));
+    for (const problem of kindProblems) kindFindings.push({ task: record.id, file: record.file, problem });
+    for (const entry of parsed.entries) {
       entriesChecked++;
       for (const bad of foreignInvocations(entry, PRODUCT_NAME, verbs, programs)) {
         findings.push({ task: record.id, file: record.file, kind: entry.bash ? "bash" : "manual", ...bad });
       }
     }
   }
-  return { findings, entriesChecked, tasksChecked };
+  return { findings, kindFindings, entriesChecked, tasksChecked };
 }
 
 export function main(argv) {
@@ -186,9 +197,25 @@ export function main(argv) {
 
   const root = resolveBacklogDir({ dir: dir || undefined, moduleDir: __dirname }).root;
   const config = loadConfigOrExit(root);
-  const { findings, entriesChecked, tasksChecked } = auditOpenContracts(root, backlogPaths(root).tasksDir, config);
+  const { findings, kindFindings, entriesChecked, tasksChecked } = auditOpenContracts(root, backlogPaths(root).tasksDir, config);
 
-  if (!findings.length) {
+  if (kindFindings.length) {
+    console.error(
+      `${ERRM} contracts: ${kindFindings.length} ${plural(kindFindings.length, "contract kind", "contract kinds")} in open tasks ` +
+        "cannot be held to their meaning"
+    );
+    for (const f of kindFindings) {
+      console.error(`  - ${f.task}: ${f.problem}`);
+      console.error(`    ${f.file}`);
+    }
+    console.error("");
+    console.error("`done` refuses a contract it cannot read. `kind:` is one of red, invariant, metric");
+    console.error("or vouch; a vouch is written as `manual:`, the other three as `bash:`; an invariant");
+    console.error(`entry needs the task's \`paths:\` (\`${PRODUCT_NAME} set <ID> paths "<glob>,…"\`).`);
+    if (findings.length) console.error("");
+  }
+
+  if (!findings.length && !kindFindings.length) {
     // THE SAMPLE IS PART OF THE VERDICT (CLAUDE.md). A guard that can pass over
     // zero entries has to say when it did, because a green line over nothing
     // reads exactly like a green line over four hundred contracts.
@@ -210,6 +237,7 @@ export function main(argv) {
     );
     return 0;
   }
+  if (!findings.length) return 1;
 
   console.error(
     `${ERRM} contracts: ${findings.length} ${plural(findings.length, "open contract names", "open contracts name")} a command that is not \`${PRODUCT_NAME}\`` +

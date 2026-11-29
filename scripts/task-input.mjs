@@ -25,6 +25,7 @@
  * Tests: `node --test scripts/tests/new-body-input.test.mjs scripts/tests/seed.test.mjs`
  */
 
+import { CONTRACT_KINDS, entryKindProblems } from "./contract-kinds.mjs";
 import { PROOF_ID } from "./criteria.mjs";
 import { TEMPLATE_PLACEHOLDER } from "./done-task.mjs";
 
@@ -38,8 +39,9 @@ export function isNonEmptyString(v) {
 
 /** The keys one `verification` entry may carry. `bash` and `manual` are the two
  *  the task file itself accepts; `proves` is the SENTENCE this check earns —
- *  it becomes the acceptance criterion that points back at the entry. */
-export const VERIFICATION_KEYS = ["id", "bash", "manual", "proves"];
+ *  it becomes the acceptance criterion that points back at the entry; `kind`
+ *  is how it proves the task (TL-749), written to the file as it is. */
+export const VERIFICATION_KEYS = ["id", "bash", "manual", "kind", "proves"];
 
 /** The keys a SINGLE task document may carry — the body and the contract. */
 export const TASK_DOCUMENT_KEYS = ["goal", "context", "steps", "verification"];
@@ -125,6 +127,17 @@ export function validateVerification(list, at) {
         errors.push(spot + ": duplicate `id: " + v.id + "` — a proof reference would be ambiguous");
       } else {
         ids.add(v.id);
+      }
+    }
+    if (v.kind !== undefined) {
+      if (typeof v.kind !== "string" || CONTRACT_KINDS.indexOf(v.kind) < 0) {
+        errors.push(spot + ": unknown `kind` " + JSON.stringify(v.kind) + " (known: " + CONTRACT_KINDS.join(", ") + ")");
+      } else {
+        // The file's own rule, in the file's own words: a document must not be
+        // able to write an entry the parser would then refuse.
+        for (const p of entryKindProblems({ id: v.id || null, bash: hasBash ? text : null, manual: hasManual ? text : null, kind: v.kind })) {
+          errors.push(spot + ": " + p.replace(/^verification: /, ""));
+        }
       }
     }
     if (v.proves !== undefined && !isNonEmptyString(v.proves)) {
@@ -222,7 +235,7 @@ export function contractFor(item) {
       taken.add(id);
     }
     const command = v.bash !== undefined ? { bash: v.bash } : { manual: v.manual };
-    entries.push({ id, ...command });
+    entries.push(v.kind ? { id, ...command, kind: v.kind } : { id, ...command });
     // With no sentence from the document, the criterion IS the check passing.
     // That reads thinly, and it is still the honest statement of what this task
     // has to earn — an invented sentence would be prettier and unproved.

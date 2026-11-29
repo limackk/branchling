@@ -92,18 +92,22 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
  */
 export function verificationContractOf(text) {
   const { frontmatter, body } = splitFrontmatter(text);
-  const { entries, problems } = parseVerification(frontmatter);
+  const { entries, problems, paths } = parseVerification(frontmatter);
   const { items } = parseCriteria(body);
   return {
     verification: entries.map((e) => ({
       id: e.id,
       bash: e.bash,
       manual: e.manual,
+      kind: e.kind,
       criteria: e.id === null ? [] : items
         .filter((c) => c.proofs.includes(e.id))
         .map((c) => ({ text: c.text, checked: c.checked })),
     })),
     verificationProblems: problems,
+    // The task's `paths:` (TL-749): what an invariant entry holds the change
+    // to, and so part of what a seal approves.
+    paths,
   };
 }
 
@@ -111,15 +115,35 @@ export function verificationContractOf(text) {
  * The `sha256:<hex>` digest of a parsed contract. The serialisation is
  * canonical because every object is built here with a fixed key order and
  * every absent value is `null`; `checked` is left out on purpose. PURE.
+ *
+ * A contract kind and the task's `paths:` (TL-749) are part of what was
+ * approved — a red entry relabelled `metric`, or a wider glob, changes what
+ * `done` holds the task to — so both enter the digest, a kind when an entry
+ * declares one and `paths:` when some entry does: a contract sealed before
+ * kinds existed keeps the digest its seal recorded, even beside a `paths:`
+ * field the backlog already used for its own purposes, rather than reading
+ * as amended by an upgrade nobody approved.
  */
-export function contractDigest(verification) {
-  const canonical = (verification || []).map((e) => ({
-    id: e.id === undefined ? null : e.id,
-    bash: e.bash === undefined ? null : e.bash,
-    manual: e.manual === undefined ? null : e.manual,
-    criteria: (e.criteria || []).map((c) => String(c.text)),
-  }));
-  return "sha256:" + createHash("sha256").update(JSON.stringify(canonical), "utf8").digest("hex");
+export function contractDigest(verification, paths = []) {
+  const canonical = (verification || []).map((e) => {
+    const entry = {
+      id: e.id === undefined ? null : e.id,
+      bash: e.bash === undefined ? null : e.bash,
+      manual: e.manual === undefined ? null : e.manual,
+      criteria: (e.criteria || []).map((c) => String(c.text)),
+    };
+    if (e.kind) entry.kind = String(e.kind);
+    return entry;
+  });
+  const kinded = canonical.some((e) => e.kind !== undefined);
+  const body = kinded && paths && paths.length ? { verification: canonical, paths: paths.map(String) } : canonical;
+  return "sha256:" + createHash("sha256").update(JSON.stringify(body), "utf8").digest("hex");
+}
+
+/** The digest of a task file's contract, its `paths:` included. PURE. */
+export function contractDigestOf(text) {
+  const contract = verificationContractOf(text);
+  return contractDigest(contract.verification, contract.paths);
 }
 
 /**
@@ -162,7 +186,7 @@ export function sealCheck(entries, text) {
   return {
     ...state.seal,
     approved: state.approved,
-    current: contractDigest(verificationContractOf(text).verification),
+    current: contractDigestOf(text),
     amendments: state.amendments.length,
   };
 }
@@ -382,7 +406,7 @@ export function writeSeal({ root, config, id, actor, now, env }) {
   const contract = verificationContractOf(text);
   const bad = contractRefusal(taskId, contract);
   if (bad) return { ok: false, id: taskId, ...bad };
-  const digest = contractDigest(contract.verification);
+  const digest = contractDigest(contract.verification, contract.paths);
 
   const repo = repoRoot(root);
   if (!repo) {
@@ -415,7 +439,7 @@ export function writeSeal({ root, config, id, actor, now, env }) {
   const rel = relative(repo, canonicalPath(file)).split("\\").join("/");
   const atCommit = git(repo, ["show", head + ":" + rel]);
   const committed = atCommit.status === 0
-    ? contractDigest(verificationContractOf(String(atCommit.stdout || "")).verification)
+    ? contractDigestOf(String(atCommit.stdout || ""))
     : null;
   if (committed !== digest) {
     return {
@@ -466,7 +490,7 @@ export function writeAmend({ root, config, id, actor, reason, now, env }) {
   const contract = verificationContractOf(readFileSync(join(root, record.file), "utf8"));
   const bad = contractRefusal(taskId, contract);
   if (bad) return { ok: false, id: taskId, ...bad };
-  const digest = contractDigest(contract.verification);
+  const digest = contractDigest(contract.verification, contract.paths);
   if (digest === state.approved) {
     return {
       ok: false, id: taskId, kind: "contract-unchanged",

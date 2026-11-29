@@ -56,6 +56,7 @@ import {
   VERIFICATION_KEYS, contractFor, isNonEmptyString, isPlainObject, renderBody, taskContent,
   validateVerification,
 } from "./task-input.mjs";
+import { parsePaths } from "./contract-kinds.mjs";
 import { answerBacklogDirRefusal, backlogPaths, isBacklogDirRefusal, looksLikeBacklogDir, resolveBacklogDir, takeDirFlag } from "./paths.mjs";
 import { PRODUCT_NAME as N } from "./product.mjs";
 import { editPlanTextMany, newPlanErrors, waveTargetProblem } from "./plan-write.mjs";
@@ -92,14 +93,14 @@ const TOP_KEYS = ["planVersion", "meta", "tasks"];
 const ITEM_KEYS = [
   "plan_id", "title", "goal", "context", "steps", "blocked_by",
   "verification", "estimate", "priority",
-  "epic", "role", "executor", "labels", "related_docs", "wave",
+  "epic", "role", "executor", "labels", "related_docs", "paths", "wave",
 ];
 
 /** Frontmatter fields a plan item may set, judged by the field's own spec from
  *  `task-fields.mjs` (TL-493). Seeding a module's tasks without them meant a
  *  hand edit of every file afterwards, which is what `seed` exists to remove. */
 const SCALAR_FIELDS = ["epic", "role", "executor"];
-const LIST_FIELDS = ["labels", "related_docs"];
+const LIST_FIELDS = ["labels", "related_docs", "paths"];
 
 /** A local key. Deliberately not the shape of a task id: `plan_id` must be
  *  impossible to confuse with `TL-1234`, so that a plan naming a real id reads
@@ -277,6 +278,13 @@ export function validateItems(items) {
       else item[key].forEach((s, j) => {
         if (!isNonEmptyString(s)) errors.push(at + ": `" + key + "[" + j + "]` is not a non-empty string");
       });
+    }
+    // The globs are judged as the contract reader judges them (TL-749), so a
+    // plan cannot write a `paths:` that `done` would then refuse to read.
+    if (Array.isArray(item.paths)) {
+      for (const p of parsePaths("paths: [" + item.paths.filter(isNonEmptyString).join(", ") + "]").problems) {
+        errors.push(at + ": " + p);
+      }
     }
     if (item.steps !== undefined) {
       if (!Array.isArray(item.steps)) errors.push(at + ": `steps` must be an array of strings");
@@ -650,6 +658,7 @@ export function writePlan({ root, config, board, plan, createOne = createTask })
           executor: item.executor || undefined,
           labels: item.labels,
           related_docs: item.related_docs,
+          paths: item.paths,
           verification: content.verification,
         },
         body: content.body,

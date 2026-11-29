@@ -1213,6 +1213,9 @@ export function contractProbe(file, cwd, config) {
  *     is ANSWERED BEFORE THE MAP IS CONSULTED (TL-349), because its ending
  *     depends on WHO closed the task and the map cannot ask; the entry stays so
  *     that this remains one complete statement of which refusals are terminal.
+ *   · `vouch-by-agent`, `red-base-unknown` — a `kind: vouch` entry needs a
+ *     person's word, and a `kind: red` entry a seal a person gives (TL-749);
+ *     the loop's own hand can supply neither.
  *
  * Everything else stays retryable, including a contract that genuinely failed.
  */
@@ -1223,6 +1226,8 @@ export const TERMINAL_REFUSALS = {
   "criteria": "needs-person",
   "contract-approved-by-executor": "needs-person",
   "already-closed": "closed-elsewhere",
+  "vouch-by-agent": "needs-person",
+  "red-base-unknown": "needs-person",
 };
 
 /** The environment a hand runs in: who the loop claimed the task as, which role

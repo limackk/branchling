@@ -486,10 +486,12 @@ export function driftRefusal(divergences, { templatePath, fields }) {
  */
 function verificationEntry(v) {
   if (typeof v === "string") return "  - bash: " + quoted(v) + "\n";
-  const kind = v.manual ? "manual" : "bash";
+  const half = v.manual ? "manual" : "bash";
   const command = quoted(v.manual || v.bash);
-  if (!v.id) return "  - " + kind + ": " + command + "\n";
-  return "  - id: " + v.id + "\n    " + kind + ": " + command + "\n";
+  // The contract kind (TL-749) follows the command, one line of its own.
+  const kind = v.kind ? "    kind: " + v.kind + "\n" : "";
+  if (!v.id) return "  - " + half + ": " + command + "\n" + kind;
+  return "  - id: " + v.id + "\n    " + half + ": " + command + "\n" + kind;
 }
 
 /**
@@ -617,6 +619,14 @@ function createTaskUnlocked({ root, config, board, slug, fields, body }) {
       /^related_docs:.*\n(?:[ \t]+[^\n]*\n)*/m,
       literal("related_docs:\n" + opts.related_docs.map((d) => "  - " + d + "\n").join(""))
     );
+  }
+  // `paths:` (TL-749) is an inline list like `target`, and the template
+  // carries no line for it: it goes right above `verification:`, the contract
+  // it belongs to.
+  if (Array.isArray(opts.paths) && opts.paths.length) {
+    const line = "paths: [" + opts.paths.join(", ") + "]";
+    if (/^paths:.*$/m.test(text)) text = text.replace(/^paths:.*$/m, literal(line));
+    else text = text.replace(/^verification:/m, literal(line + "\nverification:"));
   }
   if (Array.isArray(opts.verification)) {
     // A block, not a line — `verification` is a list, and the template carries a

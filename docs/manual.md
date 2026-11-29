@@ -40,7 +40,7 @@ their boundaries stay explicit:
 | Claim | Selection and reservation are one atomic operation across the clone | Coordination between separate clones |
 | Execute | `run` invokes the command the user supplied and routes declared roles only to commands that serve them | The provider, model, tools and prompt used by that command |
 | Discover | The shipped workflow tells a session to create a separate, self-contained task for substantial work outside the current thesis | Deciding that a thought is substantial; branchling does not inspect an agent's reasoning |
-| Verify | `done` executes the task contract and refuses an empty or failing one, and a sealed one changed without an amendment | Writing a contract that measures the intended outcome |
+| Verify | `done` executes the task contract and refuses an empty or failing one, a sealed one changed without an amendment, and an entry that does not hold to its declared kind | Writing a contract that measures the intended outcome |
 | Review | Task state, evidence and reasons travel through Git beside the code | Review, merge and remote synchronization remain Git operations |
 
 The distinction matters when a context window ends or a provider changes. The
@@ -68,8 +68,9 @@ point since the seal (`contract-approved-by-executor`). Holding it before the
 seal does not count. Actors compare by their full `ns:name`.
 
 The digest is computed from the parsed contract — each entry's id, its `bash`
-or `manual` text, and the criteria naming it by `[proof: id]`, their
-checkboxes left out — so re-quoting a value is not an amendment and the ticks
+or `manual` text, its `kind` when it declares one, the criteria naming it by
+`[proof: id]` with their checkboxes left out, and the task's `paths:` when an
+entry declares a kind — so re-quoting a value is not an amendment and the ticks
 `done` writes are not either. Both commands refuse the default actor: an
 approval names who gave it. In local mode an actor is typed, not verified, so
 a seal stops a lenient agent, not one that writes `user:` itself.
@@ -183,12 +184,40 @@ Every `bash:` entry runs there, past a failure; then the head runs as a dry run
 does. The verdict is `red` (an entry fails at the base and passes at the head),
 `weak` (every entry passes at the base), `unreproducible` (entries fail at the
 base and none passes at the head) or `inconclusive` (an entry was interrupted).
-It is reported, never enforced: the exit code is the head's, and `--base`
-without `--dry-run` is a usage error. An empty `red_before_carry` refuses
+With `--base` it is reported, never enforced: the exit code is the head's, and
+`--base` without `--dry-run` is a usage error — a real closing enforces it only
+for `kind: red` entries, at the commit the seal names (below). An empty `red_before_carry` refuses
 rather than guess which files make up the test patch. The base tree holds only
 what `<rev>` tracks plus the carried files, so a contract that needs installed
 dependencies fails there for a reason the change did not cause. `--json`
 answers in `redBefore`: [`external-consumers.md`](external-consumers.md#red-before-the-change).
+
+**Contract kinds.** Not all work can fail first, so an entry may say how it
+proves the task (TL-749), and `done` holds it to that, dry run included:
+
+| `kind:` | Written as | Held to |
+|---|---|---|
+| `red` | `bash:` | fails without the change: run first at the commit the task's seal names, with `red_before_carry` carried; refused when the task is unsealed (`red-base-unknown`) or the entry passes there (`red-passes-at-base`) |
+| `invariant` | `bash:` | the files the task's commits (and the working tree) changed, the backlog's own records aside, match the task's `paths:` globs; otherwise `invariant-outside-paths`, before anything runs |
+| `metric` | `bash:` | runs as any bash entry, its exit code being the threshold; only the kind is recorded |
+| `vouch` | `manual:` | a person's word: refused when the actor vouching is `agent:` (`vouch-by-agent`) |
+
+```yaml
+paths: [scripts/parser/**]
+verification:
+  - id: still-green
+    bash: "npm test"
+    kind: invariant
+```
+
+`paths:` belongs to the task, not to one entry; set it with `branchling set
+<ID> paths "scripts/parser/**,docs/parser.md"` or as `paths` in a `seed` item.
+The seal binds an entry's kind and the task's `paths:` with the rest of the
+contract, so relabelling a red entry or widening a glob after the approval is
+an amendment. An entry with no kind closes as it always has; there is no
+project default, and `closing_contract` entries take none. `check --contracts`
+fails on a kind `done` could not hold an entry to. `--json`:
+[`external-consumers.md`](external-consumers.md#contract-kinds).
 
 **The limit, stated rather than left to be discovered.** A task file is a text
 file and anybody can set `status: done` in an editor. This gate raises the *cost*
@@ -1321,11 +1350,11 @@ implementation detail. Every reading command answers in the same envelope:
 | `declare` | `vocabulary-declare` | `ok`, `key` (releases or deploy_targets), `name`, `entry` (the entry as written: name and ref for a release; name and repository, or name, paths and stages, for a target; null on a refusal), `reason`, `file` (the config.yaml written, null before one was found), `requiresVersion` (when the write raised the file's floor to the release of the key it wrote: from, the floor it stated before or null when it stated none, and to, the release it was raised to; null when the floor stayed as it was), `refusalKind` (usage, undeclared-key, malformed, duplicate, form, unreadable, invalid or disturbed), `refusal`, `details` |
 | `ask` | `task-ask` | `ok`, `id`, `file`, `question` (its event id, timestamp, text and asker), `changes`, `blockedReason`, `actorSource` (TL-544: flag, env, config or default, as for decide; null on a refusal before the actor was resolved), `refusalKind`, `refusal`, `details` |
 | `decide` | `task-decide` | `ok`, `id`, `decision` (its event id, timestamp, text, actor, the question it resolves and the option it chose), `chosen` (the option number, the menu's size and its recommendation; null when the answer was typed), `openQuestions` (what is still unanswered, each with its options), `lifted` (the status the decision unblocked, null when nothing waited on it), `actorSource` (which source named the actor: flag, env, config — the user configuration — or default, the agent fallback nobody stated), `refusalKind` (actor-required under `--require-actor` when the actor would be the default), `refusal`, `details` |
-| `done` | `verification-run` | `ok`, `task`, `dryRun`, `closed`, `entries` (one per `verification:` entry, with its exit code), `status`, `wouldBe`, `ticked`, `capability`, `actorSource` (TL-544: flag, env, config or default, as for decide; null on a refusal before the actor was resolved), `redBefore` (TL-748: null without `--base`; otherwise the base sha, the carried and removed paths, the entries as run at the base and the verdict — red, weak, unreproducible or inconclusive), `seal` (TL-747: null for an unsealed task; otherwise the commit, digest, actor and ts of the seal, approved — the digest the seal or the latest amendment approved — current, the digest of the contract in the tree, and how many amendments there were; `refusalKind: sealed-contract-changed` is the two differing, and TL-756's `contract-approved-by-executor` an approver who closes, owns or held the task since the seal), `refusalKind` (including no-red-before-carry, unknown-base and base-tree under `--base`), `refusal`, `details` |
+| `done` | `verification-run` | `ok`, `task`, `dryRun`, `closed`, `entries` (one per `verification:` entry, with its exit code), `status`, `wouldBe`, `ticked`, `capability`, `actorSource` (TL-544: flag, env, config or default, as for decide; null on a refusal before the actor was resolved), `redBefore` (TL-748: null when nothing ran at a base; otherwise the base sha, where it came from — flag, or seal for the red entries of contract kinds (TL-749) — the carried and removed paths, the entries as run at the base and the verdict — red, weak, unreproducible or inconclusive), `seal` (TL-747: null for an unsealed task; otherwise the commit, digest, actor and ts of the seal, approved — the digest the seal or the latest amendment approved — current, the digest of the contract in the tree, and how many amendments there were; `refusalKind: sealed-contract-changed` is the two differing, and TL-756's `contract-approved-by-executor` an approver who closes, owns or held the task since the seal), `refusalKind` (including no-red-before-carry, unknown-base and base-tree under `--base`, and red-base-unknown, red-passes-at-base, invariant-outside-paths, invariant-unscanned and vouch-by-agent for contract kinds), `refusal`, `details`; each row of entries carries contractKind, the entry's declared kind or null |
 | `seal` | `task-seal` | `ok`, `id`, `seal` (TL-747: the commit whose task file held the contract, the contract digest, the actor, ts and the trunk read), `entry` (the history record's id and ts), `actorSource`, `refusalKind`, `refusal`, `details` |
 | `amend` | `task-amend` | `ok`, `id`, `amendment` (TL-747: the digest approved now, the previous one it replaces, the actor, reason and ts), `entry` (the history record's id and ts), `actorSource`, `refusalKind`, `refusal`, `details` |
 | `resume` | `resume` | `ok`, `id`, `file`, `actor`, `owner`, `base`, `mergeBase`, `verified` (false under --no-verify: the contract was not re-run, which is not the same as a contract with no entries), `decisions`, `goal`, `history`, `diff` (the merge-base range: what this branch COMMITTED), `uncommitted` (what it left on disk in no commit: a patch of tracked edits, a list of untracked paths, and a reason — a null in any of the three means the working tree could not be read, not that it is clean), `uncommittedClosing` (the task id, its status, its file path and history path when the task is closed on disk and that closing is in no commit, otherwise null), `verification` — the parts in the order the briefing fixes them — `refusalKind`, `refusal`, `details` |
-| `show` | `task-show` | `ok`, `id`, `title`, `status`, `priority`, `confidence`, `blocks` (the declared reverse links), `file`, `deploy` (null when the project declares no deploy targets; otherwise whether the scan ran, its reason and explanation, the trunk with its SHA and whether it is the remote's default branch or HEAD, every ref read with its SHA, and the task's own answer: its commit count, the commits touching no target, the targets in another repository it belongs to as an unobservable list, and per target each stage's state with the refs behind it), `elsewhere` (the task's status on other branches and worktrees where it differs), `scan` (whether that scan ran and what it read), `blockers` (each blocked-by task with its title, status, whether it is resolved, whether it exists in this tree, and its own elsewhere), `blocked` (the verdict, by the rule next dispatches on), `body` (with `--body`: the markdown after the frontmatter, verbatim, "" when there is none; null without the flag), `verification` (the task's own verification entries, each with its id, its bash command or its manual vouch text — the other one null — and the acceptance criteria that name it by proof id, each with its text and whether it is ticked), `verificationProblems` (what the contract parser could not read; non-empty means done would refuse the contract), `seal` (TL-747: the commit, digest, actor and ts of the contract's seal; null for a task nobody sealed), `amendments` (each approved change since, oldest first, with its digest, actor, reason and ts), `refusalKind`, `refusal`, `details` |
+| `show` | `task-show` | `ok`, `id`, `title`, `status`, `priority`, `confidence`, `blocks` (the declared reverse links), `file`, `deploy` (null when the project declares no deploy targets; otherwise whether the scan ran, its reason and explanation, the trunk with its SHA and whether it is the remote's default branch or HEAD, every ref read with its SHA, and the task's own answer: its commit count, the commits touching no target, the targets in another repository it belongs to as an unobservable list, and per target each stage's state with the refs behind it), `elsewhere` (the task's status on other branches and worktrees where it differs), `scan` (whether that scan ran and what it read), `blockers` (each blocked-by task with its title, status, whether it is resolved, whether it exists in this tree, and its own elsewhere), `blocked` (the verdict, by the rule next dispatches on), `body` (with `--body`: the markdown after the frontmatter, verbatim, "" when there is none; null without the flag), `verification` (the task's own verification entries, each with its id, its bash command or its manual vouch text — the other one null — its contract kind or null, and the acceptance criteria that name it by proof id, each with its text and whether it is ticked), `paths` (TL-749: the task's `paths:` globs, empty when none), `verificationProblems` (what the contract parser could not read; non-empty means done would refuse the contract), `seal` (TL-747: the commit, digest, actor and ts of the contract's seal; null for a task nobody sealed), `amendments` (each approved change since, oldest first, with its digest, actor, reason and ts), `refusalKind`, `refusal`, `details` |
 | `follow` | `change-stream` | ONE envelope per line, not one per run: `event` (ready once the watch is armed, then change or heartbeat), `at`, `root` (on every line, so several streams can be told apart), `id`, `file`, `change` (created, modified or deleted), `fields` (the tracked fields that moved, with the history name for the body when it moved; the updated date is never reported); `ok` (true unless refusing); on a refusal `refusalKind`, `refusal`, `details` |
 | `log --open-questions` | `open-questions` | `root`, `total`, `questions` (every unanswered question on an active task, oldest first, each with the task, its title, status and priority, the event id decide resolves, the question, who asked and when, the options and the recommendation); `ok` (true unless refusing); on a refusal `refusalKind`, `refusal`, `details` |
 | `log` | `task-log` | `ok`, `id`, `title`, `file`, `path` (the log the answer came from), `records` (raw entries) and `total` (the exchanges they fold into — the ratio is what the fold is worth), `matched` (the exchanges left after the filter — equal to `total` when there is none) and `decisions` (whether `--decisions` narrowed the answer to what was settled and what is still open), `limit`, `exchanges` (one per write: its time, actor, source, session, role, the reason ONCE, the changes that moved, its events and its messages — a message whose text is null is that reason again, kept for its event id; a question carries its options and recommendation), `modifiedFile` and `tasks` (the computed area and its matching tasks when `--modified-file` selects decisions by path; otherwise null and empty), `refusalKind`, `refusal`, `details` |

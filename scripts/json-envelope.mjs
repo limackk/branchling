@@ -543,8 +543,12 @@ export const KINDS = {
   // exit code — the evidence, which is the whole point of the command. `ticked`
   // is the criteria the run granted; `closed` says whether the file actually
   // moved, which `--dry-run` makes a different answer from `ok`.
-  // `redBefore` (TL-748) is null without `--base`, and otherwise the head's
-  // contract run on the base tree: `{ base, carried, removed, verdict, entries }`.
+  // `redBefore` (TL-748) is null when nothing ran at a base, and otherwise the
+  // head's contract run on the base tree: `{ base, source, carried, removed,
+  // verdict, entries }`. `source` is `flag` for `--dry-run --base`, `seal` when
+  // the task's `kind: red` entries ran at the commit its seal names (TL-749).
+  // Each row of `entries` carries `contractKind`, the entry's declared kind or
+  // null; its `kind` stays `bash` or `manual`.
   "verification-run": {
     ok: null, task: null, dryRun: null, closed: null, entries: [],
     status: null, wouldBe: null, ticked: [], capability: null, actorSource: null, redBefore: null,
@@ -622,11 +626,12 @@ export const KINDS = {
     // null without the flag — the key stays, as every declared key does.
     body: null,
     // The task's own `verification:` entries (TL-561), each `{ id, bash,
-    // manual, criteria }` — `bash` or `manual` null when the entry has the
-    // other, `criteria` the acceptance criteria naming it by `[proof: <id>]`
-    // — and what the parser could not read, so a contract `done` would refuse
-    // does not read like one it would run.
-    verification: [], verificationProblems: [],
+    // manual, kind, criteria }` — `bash` or `manual` null when the entry has
+    // the other, `kind` its contract kind or null (TL-749), `criteria` the
+    // acceptance criteria naming it by `[proof: <id>]` — and what the parser
+    // could not read, so a contract `done` would refuse does not read like one
+    // it would run. `paths` is the task's `paths:` globs, `[]` when none.
+    verification: [], verificationProblems: [], paths: [],
     // The contract's seal (TL-747), `{ commit, digest, actor, ts }`, or null
     // for a task nobody sealed; `amendments` every approved change since,
     // `{ digest, actor, reason, ts }`, oldest first.

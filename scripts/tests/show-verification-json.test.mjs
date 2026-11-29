@@ -104,6 +104,7 @@ test("every verification entry comes back with its id, its command or vouch text
       id: "grep-quoted",
       bash: "grep -q \"a\\b\" notes.txt",
       manual: null,
+      kind: null,
       criteria: [
         { text: "the pattern is found", checked: false },
         { text: "the page reads well and the pattern is found on it", checked: true },
@@ -113,9 +114,11 @@ test("every verification entry comes back with its id, its command or vouch text
       id: "page-read",
       bash: null,
       manual: "the reviewer opens the page and reads every row",
+      kind: null,
       criteria: [{ text: "the page reads well and the pattern is found on it", checked: true }],
     },
-    { id: null, bash: "true", manual: null, criteria: [] },
+    // `kind` (TL-749) is null for an entry that declares none.
+    { id: null, bash: "true", manual: null, kind: null, criteria: [] },
   ]);
 });
 

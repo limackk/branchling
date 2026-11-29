@@ -8,15 +8,15 @@ epic: "Proof core"
 release: ""                        # the release it is PLANNED for (a value from `releases:` in config.yaml). Empty = none
 target: []                         # the deploy targets in ANOTHER repository it ships from (`deploy_targets` with `repository:`). Empty = none
 priority: P2
-status: pending                    # pending | in_progress | blocked | done | cancelled
-owner: unassigned
+status: done  # pending | in_progress | blocked | done | cancelled
+owner: agent:claude
 role: ""                           # WHO MAY take it (a value from `roles:` in config.yaml); `owner:` is who holds it NOW. Empty = anybody
 executor: ""                       # human | agent — WHICH SPECIES may be HANDED it. `next` and `run` skip what they are not; `take <ID>` still works. Empty = either
 conflict_group: []                 # the AREA it touches (e.g. a module): `next` and `run` hold it back while a task of the same group is in progress. Empty = `conflict_group_from`, or none
 estimate: 1w
 confidence: medium                 # how much you trust the estimate
 created: 2026-11-16
-updated: 2026-11-16
+updated: 2026-11-29
 blocked_by: [TL-747, TL-748]  # ids of tasks that MUST be closed before this one starts
 blocks: []                         # ids this task will unblock
 related_docs: []                   # paths relative to the repository root
@@ -43,7 +43,7 @@ Not all work can fail first, and the consumer names four kinds: `red` fails on t
 
 Proposed rules for a real close: a `red` entry needs the red-before verdict `red` (TL-748) against the base the seal names (TL-747), and a red entry on an unsealed task is refused with a kind that says the base is unknown; an `invariant` task needs the files its commits changed (which scripts/modified-files.mjs already computes from the commit messages that name the task) to match a new task field `paths:` (globs); a `metric` entry runs as any bash entry, its threshold being the command's own exit code, and only its kind is recorded; a `vouch` entry is a `manual:` entry and is refused when the vouching actor is in the `agent:` namespace. An entry with no kind keeps today's behaviour, so no existing backlog changes meaning.
 
-Open for the maintainer before the work: whether `paths:` is a frontmatter field or an entry key, and whether a project may declare a default kind.
+On 2026-11-29 the maintainer decided that the shape is built as filed, that `paths:` is a task frontmatter field rather than an entry key, and that there is no project default kind (an entry without a kind keeps today's behaviour, and no config key is added).
 
 ## Steps
 
@@ -54,7 +54,7 @@ Open for the maintainer before the work: whether `paths:` is a frontmatter field
 
 ## Acceptance criteria
 
-- [ ] an entry's kind is validated and carried by new, seed, show --json and done --json [proof: kinds-carried]
-- [ ] done holds red, invariant and vouch entries to their meaning, each refusal beside a close that passes [proof: kinds-held]
-- [ ] the external consumer contract documents the contract kinds [proof: consumers-doc]
-- [ ] the full suite stays green [proof: suite]
+- [x] an entry's kind is validated and carried by new, seed, show --json and done --json [proof: kinds-carried]
+- [x] done holds red, invariant and vouch entries to their meaning, each refusal beside a close that passes [proof: kinds-held]
+- [x] the external consumer contract documents the contract kinds [proof: consumers-doc]
+- [x] the full suite stays green [proof: suite]

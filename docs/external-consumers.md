@@ -229,14 +229,16 @@ anything it contains. `--body` without `--json` is a usage error (exit 2).
 ## Reading a task's verification contract
 
 `show <ID> --json` carries `verification`: the task's own `verification:`
-entries in file order, each `{ id, bash, manual, criteria }`. `bash` is the
+entries in file order, each `{ id, bash, manual, kind, criteria }`. `bash` is the
 command `done` would run, already unquoted; `manual` is the vouch text of an
 entry a person attests; whichever the entry does not have is `null`, and `id`
 is `null` for an entry without one. `criteria` lists the acceptance criteria
 that name the entry through `[proof: <id>]`, each `{ text, checked }` — a
 criterion naming two entries appears under both, and an entry with no id has
-none. A task with no contract answers `[]`. The project's `closing_contract`
-is not folded in; it is configuration, read as such.
+none. `kind` is the entry's contract kind (see [Contract kinds](#contract-kinds)),
+`null` for an entry that declares none. A task with no contract answers `[]`.
+The project's `closing_contract` is not folded in; it is configuration, read
+as such. `paths` beside it is the task's `paths:` globs, `[]` when it has none.
 
 `verificationProblems` is what the parser could not read — an unknown key, an
 entry with nothing to run, a duplicate id. The entries are still reported, so
@@ -261,7 +263,9 @@ approved change as an `__amended__` entry. Read both from `show <ID> --json`:
 
 The digest is `sha256:<hex>` over the parsed contract — exactly the
 `verification` list above, each entry's `id`, `bash`, `manual` and the `text`
-of its `criteria`, with `checked` left out. Re-quoting a value, a comment line
+of its `criteria`, with `checked` left out; an entry's `kind` enters it when
+the entry declares one, and the task's `paths` when some entry does, so a
+contract sealed before contract kinds existed keeps its digest. Re-quoting a value, a comment line
 or a ticked criterion does not move it; a changed command, a changed
 criterion, or an added, removed or reordered entry does. Compare digests; do
 not compute your own from the file.
@@ -307,6 +311,67 @@ The answers: `task-seal` carries `seal` (`{ commit, digest, actor, ts, trunk
 keys were added under `schemaVersion` 1, as were `seal` and `amendments` on
 `task-show` and `seal` on `verification-run`.
 
+## Contract kinds
+
+A `verification:` entry may declare how it proves the task (TL-749):
+
+```yaml
+paths: [scripts/parser/**, docs/parser.md]
+verification:
+  - id: parses-the-new-form
+    bash: "node --test test/parser.test.mjs"
+    kind: red
+  - id: suite
+    bash: "npm test"
+    kind: invariant
+  - id: looks-right
+    manual: "The rendered page shows the new heading"
+    kind: vouch
+```
+
+| `kind` | Written as | What a closing holds it to |
+|---|---|---|
+| `red` | `bash:` | it fails without the change: `done` first runs every `kind: red` entry at the commit the task's seal names, with the change's files under `red_before_carry` carried there, as [Red before the change](#red-before-the-change) describes, and refuses unless each one fails there |
+| `invariant` | `bash:` | the files the task changed — the commits whose titles start with its id, plus the working tree, less the backlog's own task, history, archive and plan files — all match the task's `paths:` globs |
+| `metric` | `bash:` | it runs as any bash entry; its exit code is the threshold, and only the kind is recorded |
+| `vouch` | `manual:` | a person's word: refused when the actor vouching is in the `agent:` namespace |
+
+An entry with no `kind` closes as it always has, and there is no project
+default. `paths:` is a frontmatter field of the task, not a key of an entry:
+globs relative to the repository root, read as git reads `:(top,glob)` (`*`
+inside one path segment, `**` across them, a directory covering what is under
+it). An unknown kind, a kind on the wrong half of an entry, an invariant entry
+on a task with no `paths:`, or a glob that is absolute or leaves the repository
+is a problem of the contract (a `paths:` field is read as globs only once an
+entry declares a kind, so a field of that name a backlog already used keeps
+its meaning): it is listed in `verificationProblems`, `done`
+refuses it as `unreadable-contract`, `check --contracts` fails on it, and
+`new` and `seed` refuse a document that would write it (a seed item carries
+`paths` beside `verification`; `set <ID> paths "<glob>,…"` writes the field
+on an existing task). `closing_contract` entries take no kind.
+
+`verification-run` carries each entry's kind as `contractKind` on its row in
+`entries`; the row's `kind` stays `bash` or `manual`. When red entries ran at
+the seal's commit, `redBefore` is that run, with `source: "seal"` and only the
+red entries in its `entries`; `--dry-run --base <rev>` answers with
+`source: "flag"` and every bash entry, as before, and its rows are what the
+red rule reads.
+
+The refusals, each with `ok: false` and exit `1`, dry run included:
+
+| `refusalKind` | When | Before anything runs |
+|---|---|---|
+| `red-base-unknown` | a `kind: red` entry on a task nobody sealed: no base exists that the closing did not choose | yes |
+| `red-passes-at-base` | a `kind: red` entry passes at the base; `redBefore` names the run | no — the base and the head ran |
+| `invariant-outside-paths` | a file the task changed matches none of its `paths:`; `details` names each such file | yes |
+| `invariant-unscanned` | git could not list the files the task changed | yes |
+| `vouch-by-agent` | a `kind: vouch` entry, and an `agent:` actor about to vouch — by `--confirm-manual`, or at a terminal | yes |
+
+`run` treats `red-base-unknown` and `vouch-by-agent` as terminal (`needs-person`):
+a seal and a person's word are what the loop's own hand cannot supply. A real
+closing never takes its base from the command line: `--base` stays a usage
+error without `--dry-run`.
+
 ## Red before the change
 
 `done <ID> --dry-run --base <rev> --json` answers whether the contract fails
@@ -320,11 +385,12 @@ every path out, an interrupt included. `manual:` entries are not run at the
 base.
 
 The `verification-run` envelope carries the answer in `redBefore`, `null`
-without `--base`:
+when nothing ran at a base (no `--base`, and no `kind: red` entry):
 
 | Key | Holds |
 |---|---|
 | `base` | the full sha `<rev>` resolved to |
+| `source` | `flag` for `--base <rev>`; `seal` when the task's red entries ran at its seal's commit |
 | `carried` | the repository-relative paths copied onto the base, sorted |
 | `removed` | the paths the change deleted, removed from the base, sorted |
 | `entries` | one `{ id, ok, exitCode, ms }` per `bash:` entry, in contract order, as run at the base |
@@ -344,8 +410,9 @@ Refusals, each before anything runs: `no-red-before-carry` while
 `red_before_carry` is empty, since which files make up the test patch decides
 what counts as red; `unknown-base` when `<rev>` is not a commit;
 `base-tree` when the worktree could not be made. `--base` without
-`--dry-run` is a usage error (exit `2`) until contract kinds decide when a
-real closing requires `red`.
+`--dry-run` is a usage error (exit `2`): a real closing runs its `kind: red`
+entries at the commit the seal names (see [Contract kinds](#contract-kinds)),
+never at a base chosen at closing time.
 
 The base tree holds what `<rev>` tracks plus the carried files and nothing
 else: installed dependencies and other ignored files are not there, so a

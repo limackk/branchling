@@ -438,6 +438,16 @@ function readClosingContract(inline, rawBody, problems) {
   }
   const parsed = parseVerification("verification:\n" + rawBody.join("\n"));
   for (const p of parsed.problems) problems.push("closing_contract: " + p.replace(/^verification: /, ""));
+  // A contract kind is a rule `done` holds ONE task's change to (TL-749), and
+  // the seal that names its base covers the task's own entries only. A project
+  // entry runs for every task, under no seal, so a kind on it would mean
+  // nothing a closing could check.
+  for (const e of parsed.entries) {
+    if (e.kind !== null) {
+      problems.push("closing_contract: " + (e.id ? "`" + e.id + "`" : "an entry") + " declares `kind: " + e.kind +
+        "` — a kind belongs to a task's own entry, which a seal covers; the project's entries are configuration");
+    }
+  }
   return Object.freeze(parsed.entries.map((e) => Object.freeze({ id: e.id, bash: e.bash, manual: e.manual })));
 }
 

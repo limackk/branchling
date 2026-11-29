@@ -34,7 +34,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { ACTOR_ENV, reportedActorSource, resolveActorSource } from "./actor.mjs";
@@ -60,6 +60,7 @@ import { canonicalPath } from "./canonical-path.mjs";
 import { posixShell } from "./posix-shell.mjs";
 import { gitDiscoveryEnv } from "./git-env.mjs";
 import { carriedFiles, makeBaseTree, redBeforeVerdict, resolveBase } from "./red-before.mjs";
+import { filesOutside, isAgentActor, parsePaths } from "./contract-kinds.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const OKM = color.ok(MARK.ok);
@@ -103,6 +104,12 @@ export const REFUSAL_KINDS = Object.freeze({
   noRedBeforeCarry: "no-red-before-carry",
   unknownBase: "unknown-base",
   baseTree: "base-tree",
+  // Contract kinds (TL-749).
+  redBaseUnknown: "red-base-unknown",
+  redPassesAtBase: "red-passes-at-base",
+  invariantOutsidePaths: "invariant-outside-paths",
+  invariantUnscanned: "invariant-unscanned",
+  vouchByAgent: "vouch-by-agent",
 });
 
 /**
@@ -200,11 +207,13 @@ export function parseDoneArgs(args) {
     id = a;
   }
   if (!id) throw new Error("no task id\nusage: " + N + " done <ID> [--dry-run] [--json]");
-  // Until contract kinds (TL-749) decide when a real close requires `red`, the
-  // base run is a question asked beside a dry run, never a gate on a closing.
+  // A real closing takes its base from the seal (TL-749): a base chosen by
+  // whoever closes would let the measured hand pick what it is measured
+  // against. A base named on the command line is a question asked beside a
+  // dry run.
   if (base && !dryRun) {
     throw new Error("`--base` needs `--dry-run`\n" +
-      "The run at the base is reported, not enforced: no closing waits on its verdict yet.");
+      "A real closing runs the task's `kind: red` entries at the commit its seal names, never at a base chosen at closing time.");
   }
   return { id, dir, dryRun, json, actor, role, status, confirmManual, reason, verbose, base };
 }
@@ -655,7 +664,7 @@ export async function runContract(entries, cwd, opts = {}) {
     const e = entries[i];
     if (e.manual) {
       const decision = opts.manual ? opts.manual(e, i) : { ok: null };
-      const row = { id: e.id, kind: "manual", command: e.manual, ok: decision.ok, exitCode: null, ms: 0 };
+      const row = { id: e.id, kind: "manual", contractKind: e.kind || null, command: e.manual, ok: decision.ok, exitCode: null, ms: 0 };
       if (decision.vouchedBy) row.vouchedBy = decision.vouchedBy;
       if (decision.vouch) row.vouch = decision.vouch;
       results.push(row);
@@ -666,7 +675,7 @@ export async function runContract(entries, cwd, opts = {}) {
     const r = await runBashAsync(e.bash, cwd, opts.capture,
       Boolean(opts.observeCoverage && coverageObservable(e)), opts.signal || null,
       opts.env ? opts.env(e) : null);
-    const row = { id: e.id, kind: "bash", command: e.bash, ok: r.ok, exitCode: r.exitCode, ms: r.ms };
+    const row = { id: e.id, kind: "bash", contractKind: e.kind || null, command: e.bash, ok: r.ok, exitCode: r.exitCode, ms: r.ms };
     // Coverage is private runner evidence. It feeds the compact capability
     // reading below rather than inflating `done --json` with every loaded file.
     if (opts.observeCoverage) {
@@ -858,6 +867,23 @@ function log(json, text) {
   if (!json) console.log(text);
 }
 
+/**
+ * The backlog's own records, as repository-relative prefixes: the task files,
+ * their history, the archive and the plan. A task's commits carry them
+ * whatever the work was, so an invariant task's `paths:` never has to.
+ */
+function backlogRecords(root, cwd) {
+  const p = backlogPaths(canonicalPath(root));
+  const rel = (abs) => relative(cwd, abs).split("\\").join("/");
+  return [rel(p.tasksDir) + "/", rel(p.historyDir) + "/", rel(p.archiveDir) + "/", rel(p.planPath)];
+}
+
+/** Why the files a task changed could not be read. */
+function explainScan(reason) {
+  if (reason === "no-git") return "This backlog is not in a git repository.";
+  return "`git log` failed (" + reason + ").";
+}
+
 /** One line per verdict, for the person reading the text form. */
 const RED_BEFORE_MEANING = Object.freeze({
   red: "an entry fails without the change and passes with it",
@@ -877,21 +903,29 @@ const RED_BEFORE_MEANING = Object.freeze({
  * entry that is running, removes it, and answers `inconclusive` without
  * running the head.
  *
+ * `at.rev` is the revision to run at and `at.source` where it came from:
+ * `flag` for `--base` (every bash entry runs there), `seal` for the commit a
+ * seal names (TL-749: only the `kind: red` entries run there, because theirs
+ * is the only verdict a closing holds the task to).
+ *
  * @returns {Promise<{exit?: number, rows?: object[], redBefore?: object}>}
  */
-async function runAtBase(plan, config, entries, cwd) {
+async function runAtBase(plan, config, entries, cwd, at = { rev: plan.base, source: "flag" }) {
+  const selected = (e) => !e.manual && (at.source !== "seal" || e.kind === "red");
   const globs = config.redBeforeCarry || [];
   if (!globs.length) {
-    return { exit: refuse(plan, plan.id + ": `--base` needs `red_before_carry` in config.yaml", [
+    return { exit: refuse(plan, plan.id + ": " + (at.source === "seal" ? "a `kind: red` entry" : "`--base`") +
+      " needs `red_before_carry` in config.yaml", [
       "It names, as globs relative to the repository root, the files of the change",
       "carried onto the base before its contract runs there — where the tests live,",
       "never the code under test. Which files those are decides what counts as red,",
       "so the command refuses rather than guess. Nothing was run.",
     ], [], REFUSAL_KINDS.noRedBeforeCarry) };
   }
-  const sha = resolveBase(cwd, plan.base);
+  const sha = resolveBase(cwd, at.rev);
   if (!sha) {
-    return { exit: refuse(plan, plan.id + ": `--base " + plan.base + "` is not a commit in this repository", [
+    return { exit: refuse(plan, plan.id + ": " + (at.source === "seal" ? "the sealed commit " : "`--base ") + at.rev +
+      (at.source === "seal" ? "" : "`") + " is not a commit in this repository", [
       "Nothing was run.",
     ], [], REFUSAL_KINDS.unknownBase) };
   }
@@ -922,7 +956,7 @@ async function runAtBase(plan, config, entries, cwd) {
     log(plan.json, "  at the base " + sha.slice(0, 12) + " — " + files.carried.length + " file" +
       (files.carried.length === 1 ? "" : "s") + " carried" +
       (files.removed.length ? ", " + files.removed.length + " removed" : ""));
-    run = await runContract(entries.filter((e) => !e.manual), tree.path, {
+    run = await runContract(entries.filter(selected), tree.path, {
       capture: true, keepGoing: true, signal: controller.signal,
     });
   } finally {
@@ -933,7 +967,7 @@ async function runAtBase(plan, config, entries, cwd) {
   // Manual entries are not run at the base: nobody is asked about a tree that
   // is gone. Rows keep the index of their entry in the whole contract, which is
   // how the head's result for the same entry is found.
-  const bashIndexes = entries.map((e, i) => (e.manual ? -1 : i)).filter((i) => i >= 0);
+  const bashIndexes = entries.map((e, i) => (selected(e) ? i : -1)).filter((i) => i >= 0);
   const rows = run.results.map((r, k) => ({ index: bashIndexes[k], ok: r.ok }));
   if (run.interrupted && rows.length) rows[rows.length - 1].interrupted = true;
   for (const r of run.results) {
@@ -942,6 +976,7 @@ async function runAtBase(plan, config, entries, cwd) {
   }
   const redBefore = {
     base: sha,
+    source: at.source,
     carried: files.carried,
     removed: files.removed,
     entries: run.results.map((r) => ({ id: r.id || null, ok: r.ok, exitCode: r.exitCode, ms: r.ms })),
@@ -1199,11 +1234,69 @@ async function run(argv, io = {}) {
     );
   }
 
+  // CONTRACT KINDS (TL-749). Each rule that can be judged before anything runs
+  // is judged here, dry run included, so a refusal spends no command's time.
+  const own = closingContract.own;
+  const kindsOf = (k) => own.filter((e) => e.kind === k);
+
+  // A vouch is a PERSON's word. The vouch would be recorded under the actor,
+  // so an `agent:` actor about to vouch — by the flag, or by typing the word
+  // at a terminal — is refused; parking for a person to vouch later is not a
+  // vouch and stays open to it.
+  if (kindsOf("vouch").length && isAgentActor(actor) && (plan.confirmManual || (terminal && !plan.json))) {
+    return refuse(plan, plan.id + ": a `kind: vouch` entry is a person's word, and " + actor + " is an agent", [
+      ...kindsOf("vouch").map((e) => "  · " + (e.id ? e.id + ": " : "") + e.manual),
+      "",
+      "The vouch would be recorded under the `agent:` namespace, the one for automated",
+      "writes. Nothing was run and nothing was written. A person closes it, stating who:",
+      "  " + N + " done " + plan.id + " --actor user:<name>",
+    ], [], REFUSAL_KINDS.vouchByAgent);
+  }
+
+  // An invariant task stays inside its `paths:`. Read from the same index the
+  // capability record uses — the commits whose titles name the task, plus the
+  // working tree — less the backlog's own records, which every task's commits
+  // carry whatever the work was.
+  if (kindsOf("invariant").length) {
+    const modified = taskModifiedFiles({ root: cwd, prefix: config.taskIdPrefix, taskId: before.id });
+    if (!modified.scanned) {
+      return refuse(plan, plan.id + ": a `kind: invariant` entry needs the files the task changed, and git could not say", [
+        explainScan(modified.reason), "", "Nothing was run and nothing was written.",
+      ], [], REFUSAL_KINDS.invariantUnscanned);
+    }
+    const globs = parsePaths(frontmatter).paths;
+    const outside = filesOutside(modified.files, globs, backlogRecords(root, cwd));
+    if (outside.length) {
+      return refuse(plan, plan.id + ": the change leaves the task's `paths:`, and an invariant entry holds it inside them", [
+        "paths: " + globs.join(", "),
+        "outside them:",
+        ...outside.map((f) => "  " + f),
+        "",
+        "Nothing was run and nothing was written. Take the change outside the paths back out,",
+        "or have somebody widen `paths:` (an amendment, once the contract is sealed).",
+      ], [], REFUSAL_KINDS.invariantOutsidePaths);
+    }
+  }
+
+  // A red entry fails WITHOUT the change: a real closing runs it at the commit
+  // the seal names, the one base nobody chose at closing time. With no seal
+  // the base is unknown, and the refusal says so before anything runs.
   let base = null;
   if (plan.base) {
     base = await runAtBase(plan, config, entries, cwd);
-    if (base.exit !== undefined) return base.exit;
+  } else if (kindsOf("red").length) {
+    if (!plan.seal) {
+      return refuse(plan, plan.id + ": a `kind: red` entry fails at the base its seal names, and this task is not sealed", [
+        ...kindsOf("red").map((e) => "  · " + (e.id || e.bash)),
+        "",
+        "Without a seal there is no base the closing did not choose. Nothing was run.",
+        "A person approves the contract before the work starts:",
+        "  " + N + " seal " + plan.id + " --actor <ns:name>",
+      ], [], REFUSAL_KINDS.redBaseUnknown);
+    }
+    base = await runAtBase(plan, config, entries, cwd, { rev: plan.seal.commit, source: "seal" });
   }
+  if (base && base.exit !== undefined) return base.exit;
 
   log(plan.json, "");
   log(plan.json, "  " + plan.id + " — " + entries.length + " verification entr" +
@@ -1396,6 +1489,22 @@ async function run(argv, io = {}) {
     );
     return finishFailed(plan, results, 1);
   }
+  // Every red entry fails at the base. One that passes there proves nothing
+  // about the change, whatever the head says (TL-749).
+  if (base && kindsOf("red").length) {
+    const passing = base.rows.filter((r) => r.ok && entries[r.index].kind === "red").map((r) => entries[r.index]);
+    if (passing.length) {
+      return refuse(plan, plan.id + ": a `kind: red` entry passes without the change", [
+        "at the base " + plan.redBefore.base.slice(0, 12) + " (" + plan.redBefore.source + "):",
+        ...passing.map((e) => "  · " + (e.id ? e.id + ": " : "") + e.bash),
+        "",
+        "A red entry proves the change only if it fails without it. The task file was NOT",
+        "touched. Check what `red_before_carry` carries onto the base, or declare the kind",
+        "the entry really has (an amendment, once the contract is sealed).",
+      ], results, REFUSAL_KINDS.redPassesAtBase);
+    }
+  }
+
   if (awaiting.length) {
     if (interrupted) return finishFailed(plan, results, 1);
     return parkAwaitingVouch({ plan, root, file, raw, before, config, actor, results, awaiting, status: vouchStatus });
