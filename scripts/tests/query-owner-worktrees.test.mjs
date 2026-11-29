@@ -149,7 +149,10 @@ test("--owner prefix --worktrees finds an uncommitted claim in a sibling worktre
   // The text output names the worktree on the row.
   const text = cli(["query", "--dir", f.backlog, "--owner", "agent:loop-*", "--worktrees"], f.env, f.repo);
   assert.equal(text.code, 0, text.err);
-  assert.match(text.out, new RegExp("id: " + f.ids[0] + ".*worktree: \"" + f.loops[0].path + "\""));
+  // The row quotes the path as a JSON string, so a Windows path's backslashes
+  // arrive doubled; the expected text is escaped before it becomes a pattern.
+  const quoted = JSON.stringify(f.loops[0].path).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  assert.match(text.out, new RegExp("id: " + f.ids[0] + ".*worktree: " + quoted));
   assert.equal(cli(["query", "--dir", f.backlog, "--owner", "agent:loop-*", "--worktrees", "--count"], f.env, f.repo).out.trim(), "2");
 });
 

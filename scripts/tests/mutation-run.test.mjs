@@ -2107,7 +2107,8 @@ test("Stryker is handed its configuration, an environment of its own and the slo
   } finally {
     if (saved.mutant === undefined) delete process.env.__STRYKER_ACTIVE_MUTANT__;
     else process.env.__STRYKER_ACTIVE_MUTANT__ = saved.mutant;
-    rmSync(root, { recursive: true, force: true });
+    // Windows releases a just-exited child's handles late (EBUSY on rmdir).
+    rmSync(root, { recursive: true, force: true, maxRetries: 10 });
   }
 });
 
