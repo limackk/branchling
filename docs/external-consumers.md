@@ -275,15 +275,27 @@ otherwise `{ commit, digest, actor, ts, approved, current, amendments }` —
 count. Under `run` that refusal is not terminal: it reaches the hand's next
 attempt like a failed contract, and the task is not closed.
 
+An agent does not approve its own contract (TL-756). `done <ID>` and `done
+<ID> --dry-run` on a sealed task also refuse BEFORE any entry runs, with
+`refusalKind: "contract-approved-by-executor"`, `entries: []` and `seal` as
+above, when the actor who sealed it or approved its latest amendment is the
+closing actor (`--actor`, else the resolved default), the task's `owner`, the
+owner at the moment of the seal, or any owner the history records after the
+seal. An owner before the seal does not count. Actors compare by their full
+`ns:name`, so `user:sam` and `agent:sam` are two actors. Branch on the kind;
+`details` names the approver and how it executes the task, in words that may
+change.
+
 `seal` refuses (`task-seal`, `ok: false`, exit 1) with `refusalKind`
 `already-sealed` (a second seal would change the approval without a reason),
 `uncommitted-contract` (the working tree's contract is not the one at
 `HEAD`), `not-on-trunk` (the trunk — `origin/HEAD`, else `HEAD` — does not
 reach `HEAD`), `no-contract`, `unreadable-contract`, `no-git`, `no-commit`,
-`closed`, `no-such-task` or `history-unwritable` (the history log could not be
+`approver-is-executor` (the actor is the task's current `owner`), `closed`,
+`no-such-task` or `history-unwritable` (the history log could not be
 appended to). `amend` refuses (`task-amend`) with `not-sealed`,
-`amended-by-owner` (the actor is the task's current `owner`),
-`contract-unchanged`, `no-contract`, `unreadable-contract`, `closed`,
+`approver-is-executor` (the same rule; until TL-756 this kind was
+`amended-by-owner`), `contract-unchanged`, `no-contract`, `unreadable-contract`, `closed`,
 `no-such-task` or `history-unwritable`; without `--reason` it is a usage error (exit 2). Both refuse
 the default actor with `actor-required`: an approval names who gave it. In
 local mode an actor is typed, not verified — a seal stops a lenient agent, not

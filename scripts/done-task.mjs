@@ -45,7 +45,10 @@ import { loadConfig, loadConfigOrExit } from "./config.mjs";
 import { applyProofs, auditTask, parseCriteria, parseVerification } from "./criteria.mjs";
 import { buildFieldSpecs, extractMeta, fieldSpec, setFrontmatterField, splitFrontmatter } from "./task-fields.mjs";
 import { statedActorRefusal, appendEntries, currentSession, eventId, FIELD_UNVERIFIED, FIELD_VERIFIED, REASON_PROVEN, readHistory, reasonRefusal, recordEdit, requiresReason } from "./history.mjs";
-import { SEALED_CONTRACT_CHANGED, sealCheck, sealedChangedRefusal } from "./contract-seal.mjs";
+import {
+  CONTRACT_APPROVED_BY_EXECUTOR, SEALED_CONTRACT_CHANGED, executorApproval, executorApprovedRefusal, sealCheck,
+  sealedChangedRefusal,
+} from "./contract-seal.mjs";
 import { printJson } from "./json-envelope.mjs";
 import { releaseLock } from "./lock.mjs";
 import { MARK, color, errColor, failure } from "./ui.mjs";
@@ -96,6 +99,7 @@ export const REFUSAL_KINDS = Object.freeze({
   unwritable: "unwritable",
   historyUnwritable: "history-unwritable",
   sealedContractChanged: SEALED_CONTRACT_CHANGED,
+  contractApprovedByExecutor: CONTRACT_APPROVED_BY_EXECUTOR,
   noRedBeforeCarry: "no-red-before-carry",
   unknownBase: "unknown-base",
   baseTree: "base-tree",
@@ -1160,10 +1164,20 @@ async function run(argv, io = {}) {
   // not evidence of anything, and running it would spend the time to answer
   // nothing. The digest is the task's OWN contract, never the project's
   // `closing_contract`, which is configuration and not part of the approval.
-  plan.seal = sealCheck(readHistory(root, before.id || plan.id), raw);
+  const sealHistory = readHistory(root, before.id || plan.id);
+  plan.seal = sealCheck(sealHistory, raw);
   if (plan.seal && plan.seal.current !== plan.seal.approved) {
     const sealed = sealedChangedRefusal(before.id || plan.id, plan.seal);
     return refuse(plan, sealed.headline, sealed.details, [], REFUSAL_KINDS.sealedContractChanged);
+  }
+  // AN APPROVAL BY THE EXECUTOR APPROVES NOTHING (TL-756). `seal` and `amend`
+  // refuse the owner at the approval; this is the other moment the executor is
+  // known: whoever closes, holds, or held the task since the seal. Dry run
+  // included and before any entry runs, as the refusal above.
+  const byExecutor = plan.seal ? executorApproval(sealHistory, { closer: actor, owner: before.owner }) : null;
+  if (byExecutor) {
+    const refused = executorApprovedRefusal(before.id || plan.id, byExecutor);
+    return refuse(plan, refused.headline, refused.details, [], REFUSAL_KINDS.contractApprovedByExecutor);
   }
 
   // BEFORE the contract runs, and before anything is written (TL-460). Asking at

@@ -552,13 +552,17 @@ export const KINDS = {
     // sealed task (TL-747): `approved` is the digest the seal or the latest
     // amendment approved, `current` the digest of the contract in the tree.
     // null for an unsealed task, and on a refusal reached before the task was
-    // read. `refusalKind: "sealed-contract-changed"` is the two differing.
+    // read. `refusalKind: "sealed-contract-changed"` is the two differing;
+    // `"contract-approved-by-executor"` an approver who closes, owns or held
+    // the task since the seal (TL-756).
     seal: null,
     refusalKind: null, refusal: null, details: [],
   },
   // `seal --json` (TL-747). `seal` is `{ commit, digest, actor, ts, trunk }`:
   // the trunk commit whose task file held the contract, and the digest of that
-  // contract. `entry` is the history record's `{ id, ts }`.
+  // contract. `entry` is the history record's `{ id, ts }`. Refused to the
+  // task's owner with `refusalKind: "approver-is-executor"` (TL-756), the kind
+  // `amend` shares.
   "task-seal": {
     ok: null, id: null, seal: null, entry: null, actorSource: null,
     refusalKind: null, refusal: null, details: [],

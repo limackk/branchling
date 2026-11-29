@@ -326,7 +326,7 @@ test("amend is refused to the task's current owner, and accepted from anybody el
 
   const own = cli(dir, ["amend", id, "--reason", "I approve my own change", "--actor", "agent:worker", "--json"]);
   assert.equal(own.status, 1, own.stdout + own.stderr);
-  assert.equal(json(own).refusalKind, "amended-by-owner");
+  assert.equal(json(own).refusalKind, "approver-is-executor");
   assert.equal(records(dir, id, FIELD_AMENDED).length, 0, "the owner's amendment was recorded");
 
   const other = cli(dir, ["amend", id, "--reason", "reviewed and approved", "--actor", "user:approver", "--json"]);

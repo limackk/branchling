@@ -68,7 +68,8 @@
  * not data that should travel with a branch, and twenty tasks' worth of agent
  * chatter on the terminal would hide the report.
  *
- * Tests: `node --test scripts/tests/run.test.mjs`, and
+ * Tests: `node --test scripts/tests/run.test.mjs`, `scripts/tests/seal-executor.test.mjs`
+ * for the terminal refusal of TL-756, and
  * `scripts/tests/run-agent-launch.test.mjs` for the agent that never started.
  */
 
@@ -1203,6 +1204,9 @@ export function contractProbe(file, cwd, config) {
  *   · `no-contract`, `unreadable-contract`, `criteria` — the task file itself is
  *     the problem; an agent told to "fix the cause" would have to edit the
  *     contract it is measured by.
+ *   · `contract-approved-by-executor` — the run's actor, or a hand that held
+ *     the task since the seal, approved its contract (TL-756); no attempt
+ *     changes who approved it or who held it.
  *   · `already-closed` — the task is finished. `closed-elsewhere` rather than
  *     `needs-person` because nobody is needed: it is the outcome TL-191 gave the
  *     same situation found one step later, at the stuck-status write. This one
@@ -1217,6 +1221,7 @@ export const TERMINAL_REFUSALS = {
   "no-contract": "needs-person",
   "unreadable-contract": "needs-person",
   "criteria": "needs-person",
+  "contract-approved-by-executor": "needs-person",
   "already-closed": "closed-elsewhere",
 };
 

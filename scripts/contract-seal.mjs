@@ -28,19 +28,29 @@
  * approving.
  *
  * `amend` IS THE ONLY WAY A SEALED CONTRACT CHANGES. It records the new digest
- * with a required reason, and it is refused to the task's current owner: the
- * hand that is measured by the contract does not approve its own change. A
- * second `seal` is refused for the same reason — it would be an amendment
- * without a reason.
+ * with a required reason. A second `seal` is refused — it would be an
+ * amendment without a reason.
+ *
+ * THE EXECUTOR DOES NOT APPROVE ITS OWN CONTRACT (TL-756). The executor is
+ * known at two moments, so the rule holds at both. At the approval, `seal`
+ * and `amend` refuse the task's current owner (`approver-is-executor`). At the
+ * close, `done` refuses (`contract-approved-by-executor`) when the closing
+ * actor, the task's owner, or an actor the history shows holding the task
+ * since the seal — the holder at the seal included — sealed it or approved its
+ * latest amendment. Holding it BEFORE the seal does not count: an approver may
+ * triage a task before approving its contract. Actors compare by their full
+ * `ns:name`. The close needs its own check because an approver may take the
+ * task after approving, or close it without ever taking it.
  *
  * WHAT IT DOES NOT PROMISE. In local mode an actor is typed, not verified: the
- * seal stops a lenient agent, not one that writes `user:` itself. Who may
- * approve (TL-750), whether the executor may seal (TL-756) and the integrity
- * of the history log (TL-753) are tasks of their own.
+ * seal stops a lenient agent, not one that writes `user:` itself, or another
+ * actor's name. Who may approve (TL-750) and the integrity of the history log
+ * (TL-753) are tasks of their own.
  *
  * Tests: `node --test scripts/tests/contract-seal.test.mjs
  *        scripts/tests/done-sealed-contract.test.mjs
- *        scripts/tests/run-sealed-contract.test.mjs`
+ *        scripts/tests/run-sealed-contract.test.mjs
+ *        scripts/tests/seal-executor.test.mjs`
  */
 
 import { spawnSync } from "node:child_process";
@@ -177,6 +187,101 @@ export function sealedChangedRefusal(id, check) {
   };
 }
 
+/** The refusal kind `seal` and `amend` publish for an approval by the task's owner. */
+export const APPROVER_IS_EXECUTOR = "approver-is-executor";
+
+/** The refusal kind `done` publishes for a contract its executor approved. */
+export const CONTRACT_APPROVED_BY_EXECUTOR = "contract-approved-by-executor";
+
+/** An owner value naming an actor, or "" for a cleared one. PURE. */
+function holderOf(value) {
+  const v = String(value === undefined || value === null ? "" : value).trim();
+  return v === "unassigned" ? "" : v;
+}
+
+/**
+ * Whether a sealed task's contract was approved by an actor who executes it,
+ * as `done` asks before any entry runs (TL-756). PURE.
+ *
+ * The approvers are the sealer and the actor of the latest amendment. The
+ * executors are the closing actor, the task's owner now, the holder at the
+ * seal (the last `owner` record at or before it), and every holder an `owner`
+ * record names after it. A holder before the seal is not one: the approver may
+ * have triaged the task first.
+ *
+ * @param {object[]} entries  the task's history records
+ * @param {{closer?: string, owner?: string}} who
+ * @returns {null|{approver: string, role: "sealed"|"amended", executor: string,
+ *                 as: "closer"|"owner"|"holder", seal: object}}
+ */
+export function executorApproval(entries, { closer, owner } = {}) {
+  const state = sealState(entries);
+  if (!state.seal) return null;
+  const approvers = [{ actor: state.seal.actor, role: "sealed" }];
+  const latest = state.amendments[state.amendments.length - 1];
+  if (latest) approvers.push({ actor: latest.actor, role: "amended" });
+
+  const owners = (entries || [])
+    .filter((e) => e && e.field === "owner")
+    .map((e, i) => ({ e, i }))
+    .sort((a, b) => String(a.e.ts).localeCompare(String(b.e.ts)) || a.i - b.i)
+    .map((x) => x.e);
+  const atSeal = owners.filter((e) => String(e.ts) <= state.seal.ts).pop();
+  // The closer goes last: when the approver also holds or held the task, that
+  // is the cause to report, since another closer would not lift it.
+  const executors = [{ actor: holderOf(owner), as: "owner" }];
+  if (atSeal) executors.push({ actor: holderOf(atSeal.to), as: "holder" });
+  for (const e of owners) {
+    if (String(e.ts) > state.seal.ts) executors.push({ actor: holderOf(e.to), as: "holder" });
+  }
+  executors.push({ actor: holderOf(closer), as: "closer" });
+
+  for (const a of approvers) {
+    if (!a.actor) continue;
+    const hit = executors.find((x) => x.actor && x.actor === a.actor);
+    if (hit) return { approver: a.actor, role: a.role, executor: hit.actor, as: hit.as, seal: state.seal };
+  }
+  return null;
+}
+
+/** How `done` words that refusal, as `{headline, details}`. PURE. */
+export function executorApprovedRefusal(id, hit) {
+  const how = hit.as === "closer" ? "closes it"
+    : hit.as === "owner" ? "holds it"
+      : "held it after the seal";
+  return {
+    headline: id + ": the contract was approved by an actor who executes the task",
+    details: [
+      (hit.role === "sealed" ? "sealed by " : "latest amendment approved by ") + hit.approver
+        + ", who " + how,
+      "",
+      "Nothing was run. The hand measured by a contract does not approve it.",
+    ].concat(executorRemedy(id, hit)),
+  };
+}
+
+/**
+ * What lifts that refusal, in words. Only what does: the sealer stays an
+ * approver whatever is amended later, so a seal its executor gave is lifted by
+ * no amendment, and a closer who merely closes is replaced by another closer.
+ * PURE.
+ */
+function executorRemedy(id, hit) {
+  if (hit.as === "closer") return ["Another actor, who never held the task since the seal, closes it."];
+  if (hit.role === "amended") {
+    return [
+      "Somebody who never held the task since the seal approves a change to the",
+      "contract; that amendment becomes the latest one:",
+      "  " + N + " amend " + id + " --reason \"…\" --actor <ns:name>",
+    ];
+  }
+  return [
+    "No later approval replaces the seal, so this task cannot close as it is. A",
+    "person decides what becomes of it, for example cancelling it and filing the",
+    "work again under a contract somebody else seals.",
+  ];
+}
+
 // ──────────────────────────────────────────────────────────────────────────
 // Git
 // ──────────────────────────────────────────────────────────────────────────
@@ -212,6 +317,23 @@ function commonRefusal(root, config, id, record) {
     };
   }
   return null;
+}
+
+/**
+ * The approval refused to the task's current owner (TL-756), or null. `seal`
+ * and `amend` share the kind: either way the hand measured by the contract
+ * would approve it.
+ */
+function ownerRefusal(record, actor, act) {
+  if (!holderOf(record.owner) || holderOf(record.owner) !== actor) return null;
+  return {
+    kind: APPROVER_IS_EXECUTOR,
+    message: record.id + " is held by " + actor + ", and its owner may not " + act,
+    details: [
+      "The hand measured by a contract does not approve it.",
+      "Somebody else approves it, or the task is handed back first.",
+    ],
+  };
 }
 
 function contractRefusal(id, contract) {
@@ -253,6 +375,8 @@ export function writeSeal({ root, config, id, actor, now, env }) {
       ],
     };
   }
+  const owned = ownerRefusal(record, actor, "seal its contract");
+  if (owned) return { ok: false, id: taskId, ...owned };
 
   const text = readFileSync(file, "utf8");
   const contract = verificationContractOf(text);
@@ -336,16 +460,8 @@ export function writeAmend({ root, config, id, actor, reason, now, env }) {
       details: ["An unsealed contract is edited like any other part of the task file.", "To approve it: " + N + " seal " + taskId + " --actor <ns:name>"],
     };
   }
-  if (record.owner && String(record.owner).trim() === actor) {
-    return {
-      ok: false, id: taskId, kind: "amended-by-owner",
-      message: taskId + " is held by " + actor + ", and its owner may not approve a change to its contract",
-      details: [
-        "The hand measured by a contract does not approve its own change to it.",
-        "Somebody else amends it, or the task is handed back first.",
-      ],
-    };
-  }
+  const owned = ownerRefusal(record, actor, "approve a change to its contract");
+  if (owned) return { ok: false, id: taskId, ...owned };
 
   const contract = verificationContractOf(readFileSync(join(root, record.file), "utf8"));
   const bad = contractRefusal(taskId, contract);
