@@ -232,7 +232,13 @@ test("without --base the envelope says so with a null redBefore", () => {
   assert.equal(r.json.redBefore, null);
 });
 
-test("an interrupt during the base run removes the worktree and reads inconclusive", async () => {
+// The interrupt tests need a signal the run can catch to remove its base
+// worktree; on Windows kill() from another process is TerminateProcess, so no
+// handler runs and the cleanup under test cannot be reached (as fixture-dir's
+// signal tests).
+const SIGNALS_UNCATCHABLE = process.platform === "win32" && "Windows delivers no catchable signal to another process: kill() is TerminateProcess";
+
+test("an interrupt during the base run removes the worktree and reads inconclusive", { skip: SIGNALS_UNCATCHABLE }, async () => {
   // The base has no `head.txt`, so the entry waits there until it is stopped.
   const verification = ["  - id: t", '    bash: "test -f head.txt || sleep 30"'];
   const fx = fixture({ verification });
@@ -259,7 +265,7 @@ test("an interrupt during the base run removes the worktree and reads inconclusi
   assert.equal(json.redBefore.verdict, "inconclusive");
 });
 
-test("an interrupt while the base worktree is being made still removes it", async () => {
+test("an interrupt while the base worktree is being made still removes it", { skip: SIGNALS_UNCATCHABLE }, async () => {
   // `git worktree add` runs the post-checkout hook after the tree is checked
   // out and registered, so a slow hook holds the command inside the window
   // between making the worktree and running its first entry, as a large
