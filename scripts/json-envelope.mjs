@@ -546,6 +546,25 @@ export const KINDS = {
   "verification-run": {
     ok: null, task: null, dryRun: null, closed: null, entries: [],
     status: null, wouldBe: null, ticked: [], capability: null, actorSource: null,
+    // `{ commit, digest, actor, ts, approved, current, amendments }` for a
+    // sealed task (TL-747): `approved` is the digest the seal or the latest
+    // amendment approved, `current` the digest of the contract in the tree.
+    // null for an unsealed task, and on a refusal reached before the task was
+    // read. `refusalKind: "sealed-contract-changed"` is the two differing.
+    seal: null,
+    refusalKind: null, refusal: null, details: [],
+  },
+  // `seal --json` (TL-747). `seal` is `{ commit, digest, actor, ts, trunk }`:
+  // the trunk commit whose task file held the contract, and the digest of that
+  // contract. `entry` is the history record's `{ id, ts }`.
+  "task-seal": {
+    ok: null, id: null, seal: null, entry: null, actorSource: null,
+    refusalKind: null, refusal: null, details: [],
+  },
+  // `amend --json` (TL-747). `amendment` is `{ digest, previous, actor,
+  // reason, ts }`: the digest approved now and the one it replaces.
+  "task-amend": {
+    ok: null, id: null, amendment: null, entry: null, actorSource: null,
     refusalKind: null, refusal: null, details: [],
   },
   // `docs-drift --json` (TL-100). `flagged` and `tooLittle` are both LISTS of
@@ -602,6 +621,10 @@ export const KINDS = {
     // — and what the parser could not read, so a contract `done` would refuse
     // does not read like one it would run.
     verification: [], verificationProblems: [],
+    // The contract's seal (TL-747), `{ commit, digest, actor, ts }`, or null
+    // for a task nobody sealed; `amendments` every approved change since,
+    // `{ digest, actor, reason, ts }`, oldest first.
+    seal: null, amendments: [],
     refusalKind: null, refusal: null, details: [],
   },
   // `log --open-questions --json` (TL-536): every unanswered question on an
@@ -867,6 +890,13 @@ export const KIND_EXERCISE = {
   "task-set-fields": { args: ["set", "--fields", "--json"] },
   // A task that is not there: same reason as above — the refusal path.
   "verification-run": { args: ["done", ABSENT_TASK, "--json"], refuses: true, writes: true },
+  // A seal and an amendment of a task that is not there (TL-747): the refusal
+  // path, reached only after the actor passes, so one is given.
+  "task-seal": { args: ["seal", ABSENT_TASK, "--actor", "user:test", "--json"], refuses: true, writes: true },
+  "task-amend": {
+    args: ["amend", ABSENT_TASK, "--reason", "a fixture", "--actor", "user:test", "--json"],
+    refuses: true, writes: true,
+  },
   // A question about a task that is not there (TL-148): the refusal path again,
   // and `--question` is required before the refusal is reached, so it is given.
   "task-ask": {

@@ -737,6 +737,16 @@ WHILE YOU WORK.
                        the body from stdin and leaves the frontmatter byte for
                        byte. Status and owner are not fields here: the commands
                        that claim, close and hand over own them.
+  A sealed contract    \`{{tool}} show <ID> --json\` says whether somebody
+                       approved the contract (\`seal\`). Once it is sealed,
+                       \`{{tool}} done\` refuses it changed, before anything
+                       runs (\`sealed-contract-changed\`). Restore it, or ask
+                       for an approval its owner may not give:
+
+                         {{tool}} amend <ID> --reason "…" --actor <ns:name>
+
+                       A person approves one before the work starts with
+                       \`{{tool}} seal <ID> --actor <ns:name>\`.
   Putting it down      \`{{tool}} release <ID> --reason "…"\` returns a task you
                        will not finish to the queue, clearing the owner and the
                        reservation. With a receiver it is \`handoff\` instead.

@@ -117,6 +117,8 @@ table and the code disagree in either direction.
 | `task-ask` | `ask <ID> --json` | write |
 | `task-decide` | `decide <ID> --json` | write |
 | `verification-run` | `done <ID> --json` | write |
+| `task-seal` | `seal <ID> --json` | write — the history log only |
+| `task-amend` | `amend <ID> --json` | write — the history log only |
 | `vocabulary-declare` | `declare <key> <name> --json` | write — `config.yaml` |
 | `template-refresh` | `template refresh --json` | write — `_template.md`, inserting lines only |
 | `release-record` | `deploy record --json` | write — a git ref, never the tree |
@@ -242,6 +244,56 @@ a consumer can show what is wrong, but a non-empty list means `done` would
 refuse this contract: do not present it as one that will run. The command is
 text a person or an agent wrote into the repository — display it, never
 execute it on the reader's behalf.
+
+## A sealed contract
+
+A contract can be approved before the work starts (TL-747). `seal <ID> --actor
+<ns:name>` records the approval as a `__sealed__` entry in
+`history/<ID>.jsonl`; `amend <ID> --reason "…" --actor <ns:name>` records an
+approved change as an `__amended__` entry. Read both from `show <ID> --json`:
+
+- `seal` is `{ commit, digest, actor, ts }`, or `null` for a task nobody
+  sealed. `commit` is the trunk commit whose task file held the approved
+  contract; `digest` is that contract's digest.
+- `amendments` lists every approved change since, oldest first, each `{
+  digest, actor, reason, ts }`. The digest in force is the last amendment's,
+  or the seal's when there is none.
+
+The digest is `sha256:<hex>` over the parsed contract — exactly the
+`verification` list above, each entry's `id`, `bash`, `manual` and the `text`
+of its `criteria`, with `checked` left out. Re-quoting a value, a comment line
+or a ticked criterion does not move it; a changed command, a changed
+criterion, or an added, removed or reordered entry does. Compare digests; do
+not compute your own from the file.
+
+`done <ID>` and `done <ID> --dry-run` on a sealed task whose contract digest
+differs from the one in force refuse BEFORE any entry runs, with `refusalKind:
+"sealed-contract-changed"` and `entries: []`. The `verification-run` envelope
+carries `seal`: `null` for an unsealed task (which closes as it always has),
+otherwise `{ commit, digest, actor, ts, approved, current, amendments }` —
+`approved` the digest in force, `current` the tree's, `amendments` their
+count. Under `run` that refusal is not terminal: it reaches the hand's next
+attempt like a failed contract, and the task is not closed.
+
+`seal` refuses (`task-seal`, `ok: false`, exit 1) with `refusalKind`
+`already-sealed` (a second seal would change the approval without a reason),
+`uncommitted-contract` (the working tree's contract is not the one at
+`HEAD`), `not-on-trunk` (the trunk — `origin/HEAD`, else `HEAD` — does not
+reach `HEAD`), `no-contract`, `unreadable-contract`, `no-git`, `no-commit`,
+`closed`, `no-such-task` or `history-unwritable` (the history log could not be
+appended to). `amend` refuses (`task-amend`) with `not-sealed`,
+`amended-by-owner` (the actor is the task's current `owner`),
+`contract-unchanged`, `no-contract`, `unreadable-contract`, `closed`,
+`no-such-task` or `history-unwritable`; without `--reason` it is a usage error (exit 2). Both refuse
+the default actor with `actor-required`: an approval names who gave it. In
+local mode an actor is typed, not verified — a seal stops a lenient agent, not
+one that writes `user:` itself.
+
+The answers: `task-seal` carries `seal` (`{ commit, digest, actor, ts, trunk
+}`) and `entry` (`{ id, ts }` of the history record); `task-amend` carries
+`amendment` (`{ digest, previous, actor, reason, ts }`) and `entry`. All four
+keys were added under `schemaVersion` 1, as were `seal` and `amendments` on
+`task-show` and `seal` on `verification-run`.
 
 ## Questions waiting on a person
 
@@ -422,6 +474,8 @@ Common to all of them:
 | `ask <ID>` | `--question`; `--recommend` once `--option` is given | `task-ask` |
 | `decide <ID>` | `--reason` (any text: `--reason=<text>` or `--reason -- <text>` for one starting with `-`), or `--resolves <event id> --choose <n>`; `--require-actor` refuses (`actor-required`, exit 1) rather than record the default actor; `actorSource` says where the actor came from | `task-decide` |
 | `done <ID>` | nothing — the verification contract runs; `--reason` for an archived status that requires one | `verification-run` |
+| `seal <ID>` | a stated `--actor`; the contract committed at `HEAD`, on the trunk | `task-seal` |
+| `amend <ID>` | `--reason` and a stated `--actor` that is not the task's owner | `task-amend` |
 | `declare releases <name>` | `--reason` | `vocabulary-declare` |
 | `declare deploy_targets <name>` | `--reason`, and `--repository` or at least one `--stage` | `vocabulary-declare` |
 | `deploy record` | `--target`, `--stage`, a commit or tag, `--reason` | `release-record` |

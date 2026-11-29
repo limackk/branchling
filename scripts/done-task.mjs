@@ -44,7 +44,8 @@ import { backlogPaths, resolveBacklogDirOrExit, takeDirFlag } from "./paths.mjs"
 import { loadConfig, loadConfigOrExit } from "./config.mjs";
 import { applyProofs, auditTask, parseCriteria, parseVerification } from "./criteria.mjs";
 import { buildFieldSpecs, extractMeta, fieldSpec, setFrontmatterField, splitFrontmatter } from "./task-fields.mjs";
-import { statedActorRefusal, appendEntries, currentSession, eventId, FIELD_UNVERIFIED, FIELD_VERIFIED, REASON_PROVEN, reasonRefusal, recordEdit, requiresReason } from "./history.mjs";
+import { statedActorRefusal, appendEntries, currentSession, eventId, FIELD_UNVERIFIED, FIELD_VERIFIED, REASON_PROVEN, readHistory, reasonRefusal, recordEdit, requiresReason } from "./history.mjs";
+import { SEALED_CONTRACT_CHANGED, sealCheck, sealedChangedRefusal } from "./contract-seal.mjs";
 import { printJson } from "./json-envelope.mjs";
 import { releaseLock } from "./lock.mjs";
 import { MARK, color, errColor, failure } from "./ui.mjs";
@@ -93,6 +94,7 @@ export const REFUSAL_KINDS = Object.freeze({
   internal: "internal",
   unwritable: "unwritable",
   historyUnwritable: "history-unwritable",
+  sealedContractChanged: SEALED_CONTRACT_CHANGED,
 });
 
 /**
@@ -841,6 +843,7 @@ function refuse(plan, headline, details, results, reason) {
   if (plan.json) {
     printJson("verification-run", {
       task: plan.id, ok: false, closed: false, dryRun: plan.dryRun, actorSource: plan.actorSource || null,
+      seal: plan.seal || null,
       refusalKind: reason, refusal: headline, details: details || [],
       entries: results || [],
     });
@@ -1027,6 +1030,17 @@ async function run(argv, io = {}) {
       [],
       REFUSAL_KINDS.criteria
     );
+  }
+
+  // A SEALED CONTRACT IS THE ONE SOMEBODY APPROVED (TL-747). Refused here,
+  // dry run included and before any entry runs: a contract the hand changed is
+  // not evidence of anything, and running it would spend the time to answer
+  // nothing. The digest is the task's OWN contract, never the project's
+  // `closing_contract`, which is configuration and not part of the approval.
+  plan.seal = sealCheck(readHistory(root, before.id || plan.id), raw);
+  if (plan.seal && plan.seal.current !== plan.seal.approved) {
+    const sealed = sealedChangedRefusal(before.id || plan.id, plan.seal);
+    return refuse(plan, sealed.headline, sealed.details, [], REFUSAL_KINDS.sealedContractChanged);
   }
 
   // BEFORE the contract runs, and before anything is written (TL-460). Asking at
@@ -1486,6 +1500,7 @@ function answer(plan, results, extra) {
     ok: results.every((r) => r.ok),
     dryRun: plan.dryRun,
     actorSource: plan.actorSource || null,
+    seal: plan.seal || null,
     entries: results.map(({ coverageObserved, executedFiles, ...entry }) => entry),
     ...extra,
   });

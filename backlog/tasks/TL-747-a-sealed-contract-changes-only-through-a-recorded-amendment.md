@@ -8,15 +8,15 @@ epic: "Proof core"
 release: ""                        # the release it is PLANNED for (a value from `releases:` in config.yaml). Empty = none
 target: []                         # the deploy targets in ANOTHER repository it ships from (`deploy_targets` with `repository:`). Empty = none
 priority: P2
-status: pending                    # pending | in_progress | blocked | done | cancelled
-owner: unassigned
+status: done  # pending | in_progress | blocked | done | cancelled
+owner: agent:claude
 role: ""                           # WHO MAY take it (a value from `roles:` in config.yaml); `owner:` is who holds it NOW. Empty = anybody
 executor: ""                       # human | agent — WHICH SPECIES may be HANDED it. `next` and `run` skip what they are not; `take <ID>` still works. Empty = either
 conflict_group: []                 # the AREA it touches (e.g. a module): `next` and `run` hold it back while a task of the same group is in progress. Empty = `conflict_group_from`, or none
 estimate: 1d
 confidence: medium                 # how much you trust the estimate
 created: 2026-11-16
-updated: 2026-11-16
+updated: 2026-11-29
 blocked_by: []                     # ids of tasks that MUST be closed before this one starts
 blocks: [TL-749, TL-750, TL-755, TL-756]  # ids this task will unblock
 related_docs: []                   # paths relative to the repository root
@@ -40,6 +40,8 @@ A named actor can seal a task's contract, `done` and `done --dry-run` refuse a t
 ## Context
 
 Filed on 2026-11-16 from the branchling-proof workspace (its task PF-23; its architecture section 13 lists this capability as U3). That product reaches branchling only through `--json` envelopes and the writing commands, and a capability that changes what `done` accepts as proven belongs in core, not in a consumer. The shape below is a proposal: it is settled with the maintainer before the work starts.
+
+On 2026-11-29 the maintainer decided that this task is built in the shape below as filed, any deviation the code forces being stated in the commit body.
 
 Today nothing records an approved contract: a contract edited by hand closes as proven, and an approved change has no command to record it (the consumer's own PF-23 contract was edited by hand after its founder approved an extension: decision 01M6PHCHEVYH3A1S9MXP9X44FA in that backlog is the approval, 01M6PHDVR4NPNFAC2ZPGBG9G4Y the agent's record of the hand edit). The proposed shape, from the consumer's worked proposal (docs/upstream/u3-seal-and-amendment.md there), which the consumer's founder approved as filed on 2026-11-17 (decision on question 01M7K5W7Z2VK5TRM3QH4DBHNDB in that backlog):
 
@@ -67,8 +69,8 @@ Each of these is a task of its own and out of scope here: red-before against a b
 
 ## Acceptance criteria
 
-- [ ] seal and amend record the approved contract in the ledger, and each of their refusals holds [proof: seal-amend]
-- [ ] done and done --dry-run refuse a sealed contract changed without an amendment, and close an unchanged or amended one [proof: done-refuses]
-- [ ] a run cannot close a task whose sealed contract its hand weakened [proof: run-refuses]
-- [ ] the external consumer contract documents the seal, the amendment and the refusal [proof: consumers-doc]
-- [ ] the full suite stays green [proof: suite]
+- [x] seal and amend record the approved contract in the ledger, and each of their refusals holds [proof: seal-amend]
+- [x] done and done --dry-run refuse a sealed contract changed without an amendment, and close an unchanged or amended one [proof: done-refuses]
+- [x] a run cannot close a task whose sealed contract its hand weakened [proof: run-refuses]
+- [x] the external consumer contract documents the seal, the amendment and the refusal [proof: consumers-doc]
+- [x] the full suite stays green [proof: suite]

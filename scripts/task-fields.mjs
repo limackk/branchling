@@ -557,9 +557,21 @@ export const FIELD_ADOPTED = "__adopted__";
 // has to be able to find afterwards.
 export const FIELD_TAKEOVER = "__takeover__";
 
+// A task's verification contract approved by a named actor (TL-747). `to` is
+// the contract digest (`contractDigest` in contract-seal.mjs), `commit` the
+// trunk commit whose task file held that contract. A pseudo-field because the
+// approval changes nothing in the frontmatter: `diffMeta` cannot see it, and
+// a seal written into the task file would be editable by the hand it binds.
+export const FIELD_SEALED = "__sealed__";
+
+// A sealed contract changed with a recorded approval (TL-747). `from` is the
+// digest approved before, `to` the digest approved now, and `reason` is
+// required: an amendment nobody explained is a hand edit with extra steps.
+export const FIELD_AMENDED = "__amended__";
+
 export const PSEUDO_FIELDS = [FIELD_CREATED, FIELD_DELETED, FIELD_BODY, FIELD_COMMENT, FIELD_VERIFIED,
   FIELD_UNVERIFIED, FIELD_ROLE_OVERRIDE, FIELD_DECISION, FIELD_ATTRIBUTED, FIELD_ADOPTED,
-  FIELD_TAKEOVER];
+  FIELD_TAKEOVER, FIELD_SEALED, FIELD_AMENDED];
 
 export function isPseudoField(key) {
   return PSEUDO_FIELDS.indexOf(key) !== -1;

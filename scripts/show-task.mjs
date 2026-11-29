@@ -23,7 +23,8 @@
  * UNDER `--json` ONLY, the task's verification contract (TL-561): a consumer
  * reaches the tool only through `--json`, and parsing the file to find the
  * contract is exactly what the consumer contract forbids it. A person reads
- * the frontmatter, so the text form does not repeat it.
+ * the frontmatter, so the text form does not repeat it. Beside it, the
+ * contract's seal and its amendments (TL-747), read from the task's history.
  *
  * WHAT IT DOES NOT PRINT: the markdown body or the frontmatter beyond a
  * one-line header. The file is read directly; reprinting it would make this a
@@ -44,19 +45,19 @@ import { fileURLToPath } from "node:url";
 
 import { absentHere, crossBranchState, describeDivergence, divergences, scanNote } from "./branch-scan.mjs";
 import { loadConfigOrExit } from "./config.mjs";
-import { parseCriteria, parseVerification } from "./criteria.mjs";
+import { sealState, verificationContractOf } from "./contract-seal.mjs";
 import { externalTargetsOf } from "./deploy-targets.mjs";
 import {
   TRUNK_SOURCE_TEXT, defaultTrunk, deploymentScanJson, deploymentState, describeTaskDeployment, explain,
   taskDeployment, taskDeploymentJson,
 } from "./environments.mjs";
+import { readHistory } from "./history.mjs";
 import { printJson } from "./json-envelope.mjs";
 import { repoRoot } from "./modified-files.mjs";
 import { blockerResolved } from "./next-task.mjs";
 import { backlogPaths, resolveBacklogDirOrExit, takeDirFlag } from "./paths.mjs";
 import { PRODUCT_NAME as N } from "./product.mjs";
 import { printLine } from "./stdout.mjs";
-import { splitFrontmatter } from "./task-fields.mjs";
 import { readTaskRecords } from "./task-select.mjs";
 import { MARK, color, failure, priorityPaint, refusal, statusPaint, table, plural } from "./ui.mjs";
 
@@ -170,6 +171,7 @@ export function computeShow({ root, config, id }) {
     blockers,
     blocked: blockers.some((b) => !b.resolved),
     ...verificationContract(root, task.file),
+    ...sealOf(root, task.id),
   };
 }
 
@@ -192,22 +194,19 @@ export function verificationContract(root, file) {
 }
 
 /** The same contract out of a task file's text — for a reader that already
- *  holds it (`jira-proof`, TL-582), so the two answers cannot drift apart. PURE. */
-export function verificationContractOf(text) {
-  const { frontmatter, body } = splitFrontmatter(text);
-  const { entries, problems } = parseVerification(frontmatter);
-  const { items } = parseCriteria(body);
-  return {
-    verification: entries.map((e) => ({
-      id: e.id,
-      bash: e.bash,
-      manual: e.manual,
-      criteria: e.id === null ? [] : items
-        .filter((c) => c.proofs.includes(e.id))
-        .map((c) => ({ text: c.text, checked: c.checked })),
-    })),
-    verificationProblems: problems,
-  };
+ *  holds it (`jira-proof`, TL-582). It lives in contract-seal.mjs since TL-747,
+ *  because the seal's digest is computed from it: the contract a consumer
+ *  reads and the contract a seal binds are one reading. */
+export { verificationContractOf };
+
+/**
+ * The task's seal and the amendments since (TL-747), read from its history:
+ * `seal` is `{commit, digest, actor, ts}` or null, `amendments` each
+ * `{digest, actor, reason, ts}`, oldest first.
+ */
+export function sealOf(root, id) {
+  const { seal, amendments } = sealState(readHistory(root, id));
+  return { seal, amendments };
 }
 
 /**
