@@ -295,6 +295,51 @@ The answers: `task-seal` carries `seal` (`{ commit, digest, actor, ts, trunk
 keys were added under `schemaVersion` 1, as were `seal` and `amendments` on
 `task-show` and `seal` on `verification-run`.
 
+## Red before the change
+
+`done <ID> --dry-run --base <rev> --json` answers whether the contract fails
+without its change. Before the head's dry run, core makes a temporary
+worktree at `<rev>`, carries onto it the files of the change (added,
+modified or removed between `<rev>` and the working tree) that match the
+globs of `red_before_carry:` in `config.yaml`, runs there every `bash:`
+entry of the contract the head defines (the task's own entries and the
+project's `closing_contract`), past a failure, and removes the worktree on
+every path out, an interrupt included. `manual:` entries are not run at the
+base.
+
+The `verification-run` envelope carries the answer in `redBefore`, `null`
+without `--base`:
+
+| Key | Holds |
+|---|---|
+| `base` | the full sha `<rev>` resolved to |
+| `carried` | the repository-relative paths copied onto the base, sorted |
+| `removed` | the paths the change deleted, removed from the base, sorted |
+| `entries` | one `{ id, ok, exitCode, ms }` per `bash:` entry, in contract order, as run at the base |
+| `verdict` | `red`, `weak`, `unreproducible` or `inconclusive` |
+
+The verdicts compare each entry at the base with the same entry at the head:
+`red`, at least one entry fails at the base and passes at the head; `weak`,
+every entry passes at the base (the contract proves nothing about the
+change); `unreproducible`, entries fail at the base and none of them passes
+at the head; `inconclusive`, an entry was interrupted. The head's run still
+stops at its first failure, and an entry it never reached has not passed
+there. The verdict is reported and never changes the exit code: the exit is
+the head's dry run, and `1` when an interrupt stopped the base run (then
+`ok` is `false`, `entries` is empty and the head was not run).
+
+Refusals, each before anything runs: `no-red-before-carry` while
+`red_before_carry` is empty, since which files make up the test patch decides
+what counts as red; `unknown-base` when `<rev>` is not a commit;
+`base-tree` when the worktree could not be made. `--base` without
+`--dry-run` is a usage error (exit `2`) until contract kinds decide when a
+real closing requires `red`.
+
+The base tree holds what `<rev>` tracks plus the carried files and nothing
+else: installed dependencies and other ignored files are not there, so a
+contract that needs them fails at the base for a reason the change did not
+cause. Read `entries` before treating such a `red` as evidence.
+
 ## Questions waiting on a person
 
 `log --open-questions --json` lists, in one call, every question still waiting

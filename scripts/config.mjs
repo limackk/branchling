@@ -35,6 +35,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 
 import { backlogPaths } from "./paths.mjs";
+import { carryGlobProblem } from "./red-before.mjs";
 import { PRODUCT_NAME, PRODUCT_VERSION } from "./product.mjs";
 import {
   REQUIRES_VERSION_KEY, VERSION_SHAPE, compareVersions, findRequirement, readableVersion,
@@ -156,6 +157,13 @@ export const DEFAULTS = Object.freeze({
   // that guard once here rather than in every task file. Empty — the default —
   // adds nothing.
   closing_contract: Object.freeze([]),
+  // Which files of a change `done --dry-run --base <rev>` carries onto the base
+  // before it runs the head's contract there (TL-748): repository-relative
+  // globs, as git reads them under `:(glob)`. Only files the change added,
+  // modified or removed are carried, so the globs name where the tests live,
+  // never the code under test. Empty — the default — makes `--base` refuse
+  // rather than guess which files make up the test patch.
+  red_before_carry: Object.freeze([]),
   // The deployables of the project and, for each, its promotion stages as an
   // ordered list of git refs (TL-501, `docs/release-tracking.md`). Empty — the
   // default, written by omitting the key — means the project tracks no
@@ -338,6 +346,7 @@ export const KEY_SINCE = Object.freeze(Object.fromEntries([
   ["0.2.0", ["conflict_group_from", "closing_contract"]],
   ["0.3.0", ["releases", "deploy_targets", "release_gate", "release_gate_accept"]],
   ["0.4.0", ["status_roles", REQUIRES_VERSION_KEY]],
+  ["0.6.0", ["red_before_carry"]],
 ].flatMap(([version, keys]) => keys.map((key) => [key, version]))));
 
 /** The newest floor this build reads — see `readableVersion`. */
@@ -356,7 +365,7 @@ const LIST_KEYS = new Set([
   "statuses", "archived_statuses", "priorities", "types", "confidence",
   "labels", "label_axis_timing", "label_axis_env", "owners", "estimates", "actors", "roles",
   "dashboard_open_statuses", "status_strikethrough", "reason_required_statuses",
-  "docs_status_pending_patterns", "contract_programs", "release_gate_accept",
+  "docs_status_pending_patterns", "contract_programs", "release_gate_accept", "red_before_carry",
 ]);
 const MAP_KEYS = new Set(["epic_aliases", "status_colors", "priority_colors", "label_colors", "status_roles"]);
 const NUMBER_KEYS = new Set([
@@ -889,6 +898,7 @@ export function loadConfig(root, opts = {}) {
       ...new Set([...DEFAULTS.contract_programs, ...(parsedValues.contract_programs || [])]),
     ]),
     closingContract: values.closing_contract,
+    redBeforeCarry: values.red_before_carry,
     // Normalised by the reader: every stage carries `refs`, even one written
     // with `ref:`. Read by `scripts/environments.mjs`.
     deployTargets: values.deploy_targets,
@@ -974,6 +984,10 @@ export function validateConfig(config) {
         "`release_gate_accept` contains `" + gap + "` — expecting gap names from: " + GAP_NAMES.join(", ")
       );
     }
+  }
+  for (const glob of config.redBeforeCarry || []) {
+    const problem = carryGlobProblem(glob);
+    if (problem) problems.push("`red_before_carry` contains `" + glob + "`, which is " + problem);
   }
   for (const program of config.contractPrograms || []) {
     if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(String(program))) {

@@ -136,6 +136,13 @@ contract_programs: []
 # \`manual:\`). For the repository-wide guard a module's own tests do not run.
 # An id here that a task's own entry also uses refuses that closing.
 closing_contract: []
+
+# [free] Where a change's tests live, as globs relative to the repository root.
+# \`${N} done <ID> --dry-run --base <rev>\` carries the files of the change that
+# match them onto <rev> and runs the contract there, to see whether it fails
+# without the change. Commented out because no default can know the layout;
+# with no value \`--base\` refuses.
+# red_before_carry: ["test/**"]
 types: [task]                      # [tree]
 
 # [tree] Labels. \`labels_closed: true\` turns a typo into a build error instead

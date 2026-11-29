@@ -543,9 +543,11 @@ export const KINDS = {
   // exit code — the evidence, which is the whole point of the command. `ticked`
   // is the criteria the run granted; `closed` says whether the file actually
   // moved, which `--dry-run` makes a different answer from `ok`.
+  // `redBefore` (TL-748) is null without `--base`, and otherwise the head's
+  // contract run on the base tree: `{ base, carried, removed, verdict, entries }`.
   "verification-run": {
     ok: null, task: null, dryRun: null, closed: null, entries: [],
-    status: null, wouldBe: null, ticked: [], capability: null, actorSource: null,
+    status: null, wouldBe: null, ticked: [], capability: null, actorSource: null, redBefore: null,
     // `{ commit, digest, actor, ts, approved, current, amendments }` for a
     // sealed task (TL-747): `approved` is the digest the seal or the latest
     // amendment approved, `current` the digest of the contract in the tree.

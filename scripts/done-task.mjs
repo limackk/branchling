@@ -56,6 +56,7 @@ import { processTreeDetached, stopProcessTree } from "./process-tree.mjs";
 import { canonicalPath } from "./canonical-path.mjs";
 import { posixShell } from "./posix-shell.mjs";
 import { gitDiscoveryEnv } from "./git-env.mjs";
+import { carriedFiles, makeBaseTree, redBeforeVerdict, resolveBase } from "./red-before.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const OKM = color.ok(MARK.ok);
@@ -95,6 +96,9 @@ export const REFUSAL_KINDS = Object.freeze({
   unwritable: "unwritable",
   historyUnwritable: "history-unwritable",
   sealedContractChanged: SEALED_CONTRACT_CHANGED,
+  noRedBeforeCarry: "no-red-before-carry",
+  unknownBase: "unknown-base",
+  baseTree: "base-tree",
 });
 
 /**
@@ -125,7 +129,7 @@ const CONFIRM_WORD = "confirm";
 // Pure helpers
 // ──────────────────────────────────────────────────────────────────────────
 
-const FLAGS = ["--dir", "--dry-run", "--json", "--actor", "--role", "--status", "--confirm-manual", "--reason", "--verbose"];
+const FLAGS = ["--dir", "--dry-run", "--base", "--json", "--actor", "--role", "--status", "--confirm-manual", "--reason", "--verbose"];
 
 /** PURE — resolves `done`'s arguments. Throws on a usage error. */
 export function parseDoneArgs(args) {
@@ -141,6 +145,7 @@ export function parseDoneArgs(args) {
   let reason = null;
   let role = null;
   let verbose = false;
+  let base = null;
 
   let literal = false;
   for (let i = 0; i < args.length; i++) {
@@ -153,6 +158,11 @@ export function parseDoneArgs(args) {
     if (!literal && a === "--actor") {
       actor = args[++i] || null;
       if (!actor) throw new Error("`--actor` with no name");
+      continue;
+    }
+    if (!literal && a === "--base") {
+      base = args[++i] || null;
+      if (!base || base.startsWith("-")) throw new Error("`--base` with no revision");
       continue;
     }
     if (!literal && a === "--role") {
@@ -186,7 +196,13 @@ export function parseDoneArgs(args) {
     id = a;
   }
   if (!id) throw new Error("no task id\nusage: " + N + " done <ID> [--dry-run] [--json]");
-  return { id, dir, dryRun, json, actor, role, status, confirmManual, reason, verbose };
+  // Until contract kinds (TL-749) decide when a real close requires `red`, the
+  // base run is a question asked beside a dry run, never a gate on a closing.
+  if (base && !dryRun) {
+    throw new Error("`--base` needs `--dry-run`\n" +
+      "The run at the base is reported, not enforced: no closing waits on its verdict yet.");
+  }
+  return { id, dir, dryRun, json, actor, role, status, confirmManual, reason, verbose, base };
 }
 
 /** The task file for an id, or null. */
@@ -623,11 +639,14 @@ function runBashAsync(command, cwd, capture, observeCoverage = false, signal = n
  * run uses it to mark every command it starts, so that a `check --proofs`
  * inside one of them knows it is nested (TL-565).
  *
- * @param {{capture?: boolean, manual?: function, before?: function, after?: function, signal?: AbortSignal, env?: function}} opts
+ * @param {{capture?: boolean, manual?: function, before?: function, after?: function, signal?: AbortSignal, env?: function, keepGoing?: boolean}} opts
  * @returns {Promise<{results: Array<object>, failed: object|null, interrupted: boolean}>}
  */
 export async function runContract(entries, cwd, opts = {}) {
   const results = [];
+  // `keepGoing` runs every entry past a failure and reports the first one; the
+  // run at the base needs each entry's result there (TL-748).
+  let firstFailed = null;
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i];
     if (e.manual) {
@@ -651,11 +670,16 @@ export async function runContract(entries, cwd, opts = {}) {
       row.executedFiles = r.executedFiles;
     }
     results.push(row);
-    if (r.interrupted) return { results, failed: null, interrupted: true };
-    if (!r.ok) return { results, failed: { entry: e, kind: "bash", ...r } };
+    if (r.interrupted) return { results, failed: firstFailed, interrupted: true };
+    if (!r.ok) {
+      const failure = { entry: e, kind: "bash", ...r };
+      if (!opts.keepGoing) return { results, failed: failure };
+      if (!firstFailed) firstFailed = failure;
+      continue;
+    }
     if (opts.after) opts.after(e, r);
   }
-  return { results, failed: null, interrupted: false };
+  return { results, failed: firstFailed, interrupted: false };
 }
 
 /**
@@ -830,6 +854,105 @@ function log(json, text) {
   if (!json) console.log(text);
 }
 
+/** One line per verdict, for the person reading the text form. */
+const RED_BEFORE_MEANING = Object.freeze({
+  red: "an entry fails without the change and passes with it",
+  weak: "every entry passes without the change, so the contract proves nothing about it",
+  unreproducible: "entries fail without the change, and none of them passes with it",
+  inconclusive: "an entry was interrupted, so the run says nothing either way",
+});
+
+/**
+ * RUN THE HEAD'S CONTRACT ON THE BASE TREE (TL-748).
+ *
+ * Refused, before anything runs, when `red_before_carry` is empty — which
+ * files make up the test patch decides what counts as red, and a guess would
+ * decide it silently — and when the base is not a commit. Every bash entry
+ * runs there, past a failure, because each entry's result at the base is the
+ * point. The worktree is removed on every path out; an interrupt aborts the
+ * entry that is running, removes it, and answers `inconclusive` without
+ * running the head.
+ *
+ * @returns {Promise<{exit?: number, rows?: object[], redBefore?: object}>}
+ */
+async function runAtBase(plan, config, entries, cwd) {
+  const globs = config.redBeforeCarry || [];
+  if (!globs.length) {
+    return { exit: refuse(plan, plan.id + ": `--base` needs `red_before_carry` in config.yaml", [
+      "It names, as globs relative to the repository root, the files of the change",
+      "carried onto the base before its contract runs there — where the tests live,",
+      "never the code under test. Which files those are decides what counts as red,",
+      "so the command refuses rather than guess. Nothing was run.",
+    ], [], REFUSAL_KINDS.noRedBeforeCarry) };
+  }
+  const sha = resolveBase(cwd, plan.base);
+  if (!sha) {
+    return { exit: refuse(plan, plan.id + ": `--base " + plan.base + "` is not a commit in this repository", [
+      "Nothing was run.",
+    ], [], REFUSAL_KINDS.unknownBase) };
+  }
+  // The listeners go on BEFORE the worktree is made: a signal during the
+  // synchronous `git worktree add` (a large checkout, a slow post-checkout
+  // hook) would otherwise end the process with the worktree registered and
+  // left behind. Installed, it is handled once that call returns, and the
+  // aborted signal stops the run before its first entry.
+  const controller = new AbortController();
+  const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"];
+  const onSignal = () => controller.abort();
+  for (const s of SIGNALS) process.on(s, onSignal);
+  let tree;
+  let files;
+  try {
+    files = carriedFiles(cwd, sha, globs);
+    tree = makeBaseTree(cwd, sha, files);
+  } catch (error) {
+    for (const s of SIGNALS) process.removeListener(s, onSignal);
+    return { exit: refuse(plan, plan.id + ": the base tree could not be prepared", [
+      error.message, "", "Nothing was run.",
+    ], [], REFUSAL_KINDS.baseTree) };
+  }
+
+  let run;
+  try {
+    log(plan.json, "");
+    log(plan.json, "  at the base " + sha.slice(0, 12) + " — " + files.carried.length + " file" +
+      (files.carried.length === 1 ? "" : "s") + " carried" +
+      (files.removed.length ? ", " + files.removed.length + " removed" : ""));
+    run = await runContract(entries.filter((e) => !e.manual), tree.path, {
+      capture: true, keepGoing: true, signal: controller.signal,
+    });
+  } finally {
+    for (const s of SIGNALS) process.removeListener(s, onSignal);
+    tree.remove();
+  }
+
+  // Manual entries are not run at the base: nobody is asked about a tree that
+  // is gone. Rows keep the index of their entry in the whole contract, which is
+  // how the head's result for the same entry is found.
+  const bashIndexes = entries.map((e, i) => (e.manual ? -1 : i)).filter((i) => i >= 0);
+  const rows = run.results.map((r, k) => ({ index: bashIndexes[k], ok: r.ok }));
+  if (run.interrupted && rows.length) rows[rows.length - 1].interrupted = true;
+  for (const r of run.results) {
+    log(plan.json, "    " + (r.ok ? OKM : WARNM) + " " + (r.id || r.command) + " " +
+      (r.ok ? "passes" : "fails (exit " + r.exitCode + ")") + " at the base");
+  }
+  const redBefore = {
+    base: sha,
+    carried: files.carried,
+    removed: files.removed,
+    entries: run.results.map((r) => ({ id: r.id || null, ok: r.ok, exitCode: r.exitCode, ms: r.ms })),
+  };
+  if (run.interrupted) {
+    plan.redBefore = { ...redBefore, verdict: redBeforeVerdict(rows, [], { interrupted: true }) };
+    console.error(failure(N + " done", plan.id + ": interrupted while running at the base", [
+      "The base worktree was removed and the head was not run.",
+    ]));
+    if (plan.json) answer(plan, [], { ok: false, closed: false });
+    return { exit: 1 };
+  }
+  return { rows, redBefore };
+}
+
 /**
  * A refusal, in both shapes at once.
  *
@@ -845,7 +968,7 @@ function refuse(plan, headline, details, results, reason) {
       task: plan.id, ok: false, closed: false, dryRun: plan.dryRun, actorSource: plan.actorSource || null,
       seal: plan.seal || null,
       refusalKind: reason, refusal: headline, details: details || [],
-      entries: results || [],
+      entries: results || [], redBefore: plan.redBefore || null,
     });
   }
   return 1;
@@ -1062,6 +1185,12 @@ async function run(argv, io = {}) {
     );
   }
 
+  let base = null;
+  if (plan.base) {
+    base = await runAtBase(plan, config, entries, cwd);
+    if (base.exit !== undefined) return base.exit;
+  }
+
   log(plan.json, "");
   log(plan.json, "  " + plan.id + " — " + entries.length + " verification entr" +
     (entries.length === 1 ? "y" : "ies") + ", run in " + cwd);
@@ -1183,6 +1312,13 @@ async function run(argv, io = {}) {
       return { ok: true, vouchedBy: actor, vouch: plan.confirmManual ? "flag" : "typed" };
     },
   });
+
+  if (base) {
+    plan.redBefore = { ...base.redBefore, verdict: redBeforeVerdict(base.rows, results, { interrupted }) };
+    log(plan.json, "  red before: " + plan.redBefore.verdict + " at " + plan.redBefore.base.slice(0, 12) +
+      " — " + RED_BEFORE_MEANING[plan.redBefore.verdict]);
+    log(plan.json, "");
+  }
 
   // THE REFUSAL LEAVES A TRACE (TL-170). Everything below this point used to
   // return without a single write, and two of the messages say so out loud —
@@ -1502,6 +1638,7 @@ function answer(plan, results, extra) {
     actorSource: plan.actorSource || null,
     seal: plan.seal || null,
     entries: results.map(({ coverageObserved, executedFiles, ...entry }) => entry),
+    redBefore: plan.redBefore || null,
     ...extra,
   });
 }

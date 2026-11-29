@@ -162,6 +162,28 @@ that call does not read as a pass that proved something. A `check --proofs` over
 a different backlog, or one that `done` runs outside any proofs run, runs for
 real.
 
+**Red before the change.** A contract that already passes without its change
+proves nothing about it. `branchling done <ID> --dry-run --base <rev>` runs the
+contract the head defines on `<rev>`'s tree first, in a temporary worktree
+removed on every path out, with the change's files under `red_before_carry:`
+carried onto it — where the tests live, never the code under test:
+
+```yaml
+red_before_carry: ["test/**", "scripts/tests/**"]
+```
+
+Only files the change added, modified or removed since `<rev>` are carried.
+Every `bash:` entry runs there, past a failure; then the head runs as a dry run
+does. The verdict is `red` (an entry fails at the base and passes at the head),
+`weak` (every entry passes at the base), `unreproducible` (entries fail at the
+base and none passes at the head) or `inconclusive` (an entry was interrupted).
+It is reported, never enforced: the exit code is the head's, and `--base`
+without `--dry-run` is a usage error. An empty `red_before_carry` refuses
+rather than guess which files make up the test patch. The base tree holds only
+what `<rev>` tracks plus the carried files, so a contract that needs installed
+dependencies fails there for a reason the change did not cause. `--json`
+answers in `redBefore`: [`external-consumers.md`](external-consumers.md#red-before-the-change).
+
 **The limit, stated rather than left to be discovered.** A task file is a text
 file and anybody can set `status: done` in an editor. This gate raises the *cost*
 of a lie — it does not make one impossible, and there is no `--force` flag,
@@ -1293,7 +1315,7 @@ implementation detail. Every reading command answers in the same envelope:
 | `declare` | `vocabulary-declare` | `ok`, `key` (releases or deploy_targets), `name`, `entry` (the entry as written: name and ref for a release; name and repository, or name, paths and stages, for a target; null on a refusal), `reason`, `file` (the config.yaml written, null before one was found), `requiresVersion` (when the write raised the file's floor to the release of the key it wrote: from, the floor it stated before or null when it stated none, and to, the release it was raised to; null when the floor stayed as it was), `refusalKind` (usage, undeclared-key, malformed, duplicate, form, unreadable, invalid or disturbed), `refusal`, `details` |
 | `ask` | `task-ask` | `ok`, `id`, `file`, `question` (its event id, timestamp, text and asker), `changes`, `blockedReason`, `actorSource` (TL-544: flag, env, config or default, as for decide; null on a refusal before the actor was resolved), `refusalKind`, `refusal`, `details` |
 | `decide` | `task-decide` | `ok`, `id`, `decision` (its event id, timestamp, text, actor, the question it resolves and the option it chose), `chosen` (the option number, the menu's size and its recommendation; null when the answer was typed), `openQuestions` (what is still unanswered, each with its options), `lifted` (the status the decision unblocked, null when nothing waited on it), `actorSource` (which source named the actor: flag, env, config — the user configuration — or default, the agent fallback nobody stated), `refusalKind` (actor-required under `--require-actor` when the actor would be the default), `refusal`, `details` |
-| `done` | `verification-run` | `ok`, `task`, `dryRun`, `closed`, `entries` (one per `verification:` entry, with its exit code), `status`, `wouldBe`, `ticked`, `capability`, `actorSource` (TL-544: flag, env, config or default, as for decide; null on a refusal before the actor was resolved), `seal` (TL-747: null for an unsealed task; otherwise the commit, digest, actor and ts of the seal, approved — the digest the seal or the latest amendment approved — current, the digest of the contract in the tree, and how many amendments there were; `refusalKind: sealed-contract-changed` is the two differing), `refusalKind`, `refusal`, `details` |
+| `done` | `verification-run` | `ok`, `task`, `dryRun`, `closed`, `entries` (one per `verification:` entry, with its exit code), `status`, `wouldBe`, `ticked`, `capability`, `actorSource` (TL-544: flag, env, config or default, as for decide; null on a refusal before the actor was resolved), `redBefore` (TL-748: null without `--base`; otherwise the base sha, the carried and removed paths, the entries as run at the base and the verdict — red, weak, unreproducible or inconclusive), `seal` (TL-747: null for an unsealed task; otherwise the commit, digest, actor and ts of the seal, approved — the digest the seal or the latest amendment approved — current, the digest of the contract in the tree, and how many amendments there were; `refusalKind: sealed-contract-changed` is the two differing), `refusalKind` (including no-red-before-carry, unknown-base and base-tree under `--base`), `refusal`, `details` |
 | `seal` | `task-seal` | `ok`, `id`, `seal` (TL-747: the commit whose task file held the contract, the contract digest, the actor, ts and the trunk read), `entry` (the history record's id and ts), `actorSource`, `refusalKind`, `refusal`, `details` |
 | `amend` | `task-amend` | `ok`, `id`, `amendment` (TL-747: the digest approved now, the previous one it replaces, the actor, reason and ts), `entry` (the history record's id and ts), `actorSource`, `refusalKind`, `refusal`, `details` |
 | `resume` | `resume` | `ok`, `id`, `file`, `actor`, `owner`, `base`, `mergeBase`, `verified` (false under --no-verify: the contract was not re-run, which is not the same as a contract with no entries), `decisions`, `goal`, `history`, `diff` (the merge-base range: what this branch COMMITTED), `uncommitted` (what it left on disk in no commit: a patch of tracked edits, a list of untracked paths, and a reason — a null in any of the three means the working tree could not be read, not that it is clean), `uncommittedClosing` (the task id, its status, its file path and history path when the task is closed on disk and that closing is in no commit, otherwise null), `verification` — the parts in the order the briefing fixes them — `refusalKind`, `refusal`, `details` |

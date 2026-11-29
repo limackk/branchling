@@ -8,15 +8,15 @@ epic: "Proof core"
 release: ""                        # the release it is PLANNED for (a value from `releases:` in config.yaml). Empty = none
 target: []                         # the deploy targets in ANOTHER repository it ships from (`deploy_targets` with `repository:`). Empty = none
 priority: P2
-status: pending                    # pending | in_progress | blocked | done | cancelled
-owner: unassigned
+status: done  # pending | in_progress | blocked | done | cancelled
+owner: agent:claude
 role: ""                           # WHO MAY take it (a value from `roles:` in config.yaml); `owner:` is who holds it NOW. Empty = anybody
 executor: ""                       # human | agent — WHICH SPECIES may be HANDED it. `next` and `run` skip what they are not; `take <ID>` still works. Empty = either
 conflict_group: []                 # the AREA it touches (e.g. a module): `next` and `run` hold it back while a task of the same group is in progress. Empty = `conflict_group_from`, or none
 estimate: 1d
 confidence: medium                 # how much you trust the estimate
 created: 2026-11-16
-updated: 2026-11-16
+updated: 2026-11-29
 blocked_by: []                     # ids of tasks that MUST be closed before this one starts
 blocks: [TL-749]  # ids this task will unblock
 related_docs: []                   # paths relative to the repository root
@@ -37,7 +37,7 @@ verification:
 
 ## Context
 
-Filed on 2026-11-16 from the branchling-proof workspace (its task PF-23; its architecture section 13 lists this capability as U4). That product reaches branchling only through `--json` envelopes and the writing commands, and a capability that changes what `done` accepts as proven belongs in core, not in a consumer. The shape below is a proposal: it is settled with the maintainer before the work starts.
+Filed on 2026-11-16 from the branchling-proof workspace (its task PF-23; its architecture section 13 lists this capability as U4). That product reaches branchling only through `--json` envelopes and the writing commands, and a capability that changes what `done` accepts as proven belongs in core, not in a consumer. The shape below is a proposal: it is settled with the maintainer before the work starts. On 2026-11-29 the maintainer decided it is built as filed, in the shape below; a deviation the code forces is stated in the commit body.
 
 A contract that already passes before its change proves nothing about the change; `contractCapability` (the run executed a file this task changed) is a weaker form of the same question. The consumer measured red-before with research scripts that read git objects: the base checked out, the files the work added or changed under the test directory overlaid on it (the test patch, as SWE-bench applies it), every task-specific entry run at the base and at the head, with four verdicts. Its gate never runs a contract entry itself (it prepares a clean clone and asks core), so red-before has to be a core verdict, and so does the choice of which files of the change are carried onto the base, because that choice decides what counts as red.
 
@@ -54,7 +54,7 @@ Rejected: carrying the files the entries name (a whole-suite entry names none) a
 
 ## Acceptance criteria
 
-- [ ] done --dry-run --base returns each entry's result on the base tree, the carried files and the red-before verdict [proof: red-before]
-- [ ] done --help names --base [proof: help-names-base]
-- [ ] the external consumer contract documents redBefore [proof: consumers-doc]
-- [ ] the full suite stays green [proof: suite]
+- [x] done --dry-run --base returns each entry's result on the base tree, the carried files and the red-before verdict [proof: red-before]
+- [x] done --help names --base [proof: help-names-base]
+- [x] the external consumer contract documents redBefore [proof: consumers-doc]
+- [x] the full suite stays green [proof: suite]
