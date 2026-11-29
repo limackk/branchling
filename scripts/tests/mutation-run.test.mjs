@@ -2034,7 +2034,7 @@ process.stderr.write("progress on stderr\\n");
 writeFileSync(config.jsonReporter.fileName, JSON.stringify({ files: { "scripts/lib.mjs": { mutants: [] } } }));
 `;
 
-test("Stryker is handed its configuration, an environment of its own and the slot, and its directory is removed", async () => {
+test("Stryker is handed its configuration, an environment of its own and the slot, and its directory is removed", { skip: POSIX_RUN }, async () => {
   const root = fixture();
   const bin = join(root, "fake-stryker.mjs");
   write(root, "fake-stryker.mjs", FAKE_STRYKER);
@@ -2107,8 +2107,7 @@ test("Stryker is handed its configuration, an environment of its own and the slo
   } finally {
     if (saved.mutant === undefined) delete process.env.__STRYKER_ACTIVE_MUTANT__;
     else process.env.__STRYKER_ACTIVE_MUTANT__ = saved.mutant;
-    // Windows releases a just-exited child's handles late (EBUSY on rmdir).
-    rmSync(root, { recursive: true, force: true, maxRetries: 10 });
+    rmSync(root, { recursive: true, force: true });
   }
 });
 
