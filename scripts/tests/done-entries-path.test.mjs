@@ -20,6 +20,16 @@
  *   5. `done --help --json` lists the flag, so a consumer can read from the
  *      installed release that it is honoured.
  *
+ * ON WINDOWS (TL-773) the fake bins cannot do their part. Node's spawn finds
+ * `git` only as `git.exe` or `git.com`, so the CLI never starts the
+ * extensionless script and the detector's positive control (2) sees nothing;
+ * and the entries run in Git for Windows' bash, which puts its own
+ * `/ucrt64/bin` before the PATH it is given, so `command -v git` never
+ * answers the tree's `git`. Those tests are skipped there. That the value
+ * reaches the entries is proved there all the same, through `node`, which
+ * that bash does not shadow, by the fixture's unique directory, because the
+ * bash prints MSYS paths (`/tmp/...`) where `join` gives `C:\...`.
+ *
  * Fixtures are git repositories built here in temporary directories; no value
  * is read from this repository's own `config.yaml`.
  */
@@ -28,7 +38,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { basename, delimiter, join } from "node:path";
 
 import { fixtureDir } from "./_fixture-dir.mjs";
 import { isolateHome, SCRIPTS_DIR } from "./_repo.mjs";
@@ -39,6 +49,11 @@ const CLI = join(SCRIPTS_DIR, "cli.mjs");
 const BINS = ["git", "node", "ps", "sh", "npm", "tar"];
 // The PATH this test process started with, which holds none of a fixture's bins.
 const CLEAN_PATH = process.env.PATH || "";
+const FAKE_BINS_UNRUNNABLE = process.platform === "win32"
+  && "Windows starts no extensionless shell script from spawn, and Git for Windows' bash puts its own git first on PATH";
+
+/** The tail of a path into the fixture's bins, the same in POSIX and MSYS form. */
+const binTail = (fx, name) => "/" + basename(fx.repo) + "/node_modules/.bin/" + name;
 
 /** The real program a fake bin hands over to, by absolute path. */
 function realProgram(name) {
@@ -114,7 +129,7 @@ const seenBy = (fx) => (existsSync(fx.seen) ? readFileSync(fx.seen, "utf8").spli
 for (const mode of [["--dry-run"], []]) {
   const label = mode.length ? "done --dry-run" : "done";
 
-  test(label + " --entries-path gives the entries that PATH and starts none of the tree's bins", () => {
+  test(label + " --entries-path gives the entries that PATH and starts none of the tree's bins", { skip: FAKE_BINS_UNRUNNABLE }, () => {
     const fx = fixture();
     const entriesPath = fx.bin + delimiter + CLEAN_PATH;
     const r = done(fx, { cliPath: CLEAN_PATH, extra: mode.concat(["--entries-path", entriesPath]) });
@@ -132,7 +147,7 @@ for (const mode of [["--dry-run"], []]) {
     }
   });
 
-  test("POSITIVE CONTROL: " + label + " without the flag, bins first on the CLI's PATH, starts the tree's git", () => {
+  test("POSITIVE CONTROL: " + label + " without the flag, bins first on the CLI's PATH, starts the tree's git", { skip: FAKE_BINS_UNRUNNABLE }, () => {
     const fx = fixture();
     const r = done(fx, { cliPath: fx.bin + delimiter + CLEAN_PATH, extra: mode });
     assert.equal(r.code, 0, r.out);
@@ -152,8 +167,24 @@ test("without the flag the entries get the CLI's own PATH and entriesPath is nul
   // interpreter running this test; what matters is that it is not the tree's.
   const seen = seenBy(fx);
   assert.equal(seen.length, 2, r.out);
-  assert.equal(seen[0], realProgram("git"), r.out);
-  assert.ok(seen.every((p) => !p.startsWith(fx.bin)), "an entry found the tree's bins without the flag");
+  // realProgram asks /bin/sh, which Windows does not have.
+  if (!FAKE_BINS_UNRUNNABLE) assert.equal(seen[0], realProgram("git"), r.out);
+  assert.ok(seen.every((p) => !p.startsWith(fx.bin) && !p.endsWith(binTail(fx, basename(p)))),
+    "an entry found the tree's bins without the flag");
+});
+
+// Runs on every platform, Windows included: the one statement there that
+// the entries were given the value. The test above is its control.
+test("done --dry-run --entries-path puts the tree's bins first for the entries on every platform", () => {
+  const fx = fixture();
+  const entriesPath = fx.bin + delimiter + CLEAN_PATH;
+  const r = done(fx, { cliPath: CLEAN_PATH, extra: ["--dry-run", "--entries-path", entriesPath] });
+  assert.equal(r.code, 0, r.out);
+  assert.equal(r.json.ok, true, r.out);
+  assert.equal(r.json.entriesPath, entriesPath, r.out);
+  const seen = seenBy(fx);
+  assert.equal(seen.length, 2, r.out);
+  assert.ok(seen[1].endsWith(binTail(fx, "node")), "the entry's node is not the tree's: " + seen[1] + "\n" + r.out);
 });
 
 test("--entries-path with no value is a usage error, and nothing runs", () => {
