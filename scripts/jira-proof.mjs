@@ -401,7 +401,7 @@ export function main(argv) {
     if (!isBacklogDirRefusal(e)) throw e;
     return answerBacklogDirRefusal(e, { command: COMMAND, jsonKind: opts.json ? "jira-proof" : null, hints: [`${N} jira-proof --dir <path>`] });
   }
-  const config = loadConfigOrExit(root);
+  const config = loadConfigOrExit(root, { jsonKind: opts.json ? "jira-proof" : null });
   const model = buildProof({ root, config, base: opts.base, site: opts.site });
 
   if (opts.json) {

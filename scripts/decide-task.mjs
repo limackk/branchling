@@ -492,7 +492,7 @@ export function run(argv) {
     if (!isBacklogDirRefusal(e)) throw e;
     return answerBacklogDirRefusal(e, { command: N + " decide", jsonKind: plan.json ? "task-decide" : null, hints: [N + " decide --help"], payload: { id: plan.id, actorSource } });
   }
-  const config = loadConfigOrExit(root);
+  const config = loadConfigOrExit(root, { jsonKind: plan.json ? "task-decide" : null, payload: { id: plan.id, actorSource } });
 
   const result = decideTask({
     root, config, id: plan.id, actor, reason: plan.reason, resolves: plan.resolves,

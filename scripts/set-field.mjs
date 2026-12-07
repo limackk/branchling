@@ -130,7 +130,9 @@ export function run(argv) {
     if (plan.fields) return answerBacklogDirRefusal(e, { command: N + " set", jsonKind: plan.json ? "task-set-fields" : null, hints: [N + " set --help"] });
     return refuse(e.message, e.details || [], BACKLOG_DIR_REFUSAL_EXIT, BACKLOG_DIR_REFUSAL_KIND);
   }
-  const config = loadConfigOrExit(root);
+  const config = loadConfigOrExit(root, plan.fields
+    ? { jsonKind: plan.json ? "task-set-fields" : null }
+    : { jsonKind: wantsJson ? "task-set" : null, payload: { actorSource } });
   if (plan.fields) {
     const fields = setFieldDescriptions(config);
     if (plan.json) printJson("task-set-fields", { root, fields });

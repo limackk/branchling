@@ -674,6 +674,22 @@ export const KINDS = {
 export const REFUSAL_KEYS = Object.freeze({ ok: null, refusalKind: null, refusal: null, details: [] });
 
 /**
+ * The two keys of a floor refusal, carried by every kind that does not
+ * declare them itself (TL-772). A backlog whose `requires_version:` is above
+ * this build is refused by every command that reads its configuration, with
+ * `refusalKind: "version-floor"`; `requiresVersion` names the floor and
+ * `version` the release that refused, so a consumer reads both versions as
+ * keys rather than out of the sentence. Null on every other answer. Three
+ * kinds declare one of the names already: `instructions` a `version` of its
+ * own, which the refusal fills with the running release because the refusal
+ * answers nothing else; `adapter-conformance` one it never meets the refusal
+ * with, since it reads no backlog; and `vocabulary-declare` a
+ * `requiresVersion` of the shape `{from, to}`, which is why `declare` keeps
+ * its own refusal for this state.
+ */
+export const VERSION_FLOOR_KEYS = Object.freeze({ requiresVersion: null, version: null });
+
+/**
  * The kinds that gained `ok` from the merge above. Their emitters were written
  * when the only answer was a success and never name it, so an answer that is
  * not a refusal is `ok: true` — `null` would read as "nobody decided", and a
@@ -690,7 +706,7 @@ export const REFUSAL_KEYS = Object.freeze({ ok: null, refusalKind: null, refusal
 export const OK_BY_DEFAULT = new Set();
 for (const [kind, shape] of Object.entries(KINDS)) {
   if (!("ok" in shape)) OK_BY_DEFAULT.add(kind);
-  for (const [key, empty] of Object.entries(REFUSAL_KEYS)) {
+  for (const [key, empty] of Object.entries({ ...REFUSAL_KEYS, ...VERSION_FLOOR_KEYS })) {
     if (!(key in shape)) shape[key] = empty;
   }
 }

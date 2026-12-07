@@ -37,7 +37,7 @@ import { fileURLToPath } from "node:url";
 import { auditLogStatus, readTaskTexts } from "./check-backlog-log-status.mjs";
 import { archivedElsewhereBySource, crossBranchState, divergences } from "./branch-scan.mjs";
 import { mergeInProgress, uncommittedClosings } from "./closing-state.mjs";
-import { ConfigError, formatConfigError, loadConfig } from "./config.mjs";
+import { ConfigError, formatConfigError, loadConfig, versionFloorRefusal } from "./config.mjs";
 import { deployFetchState } from "./deploy-fetch.mjs";
 import { commandRunner, contextBudget } from "./context-budget.mjs";
 import { ATTRIBUTE_RULES, IGNORE_RULES, hasUnionMerge, insideGitRepo, trackedViews, unignoredViews } from "./git-rules.mjs";
@@ -147,6 +147,17 @@ function carryDir(rows, dir) {
 // ──────────────────────────────────────────────────────────────────────────
 // The individual checks
 // ──────────────────────────────────────────────────────────────────────────
+
+/** The refusal keys of a floor above this build, or none. */
+function versionFloorOf(root) {
+  try {
+    loadConfig(root);
+    return {};
+  } catch (e) {
+    if (!(e instanceof ConfigError)) throw e;
+    return versionFloorRefusal(e) || {};
+  }
+}
 
 function checkConfig(root) {
   try {
@@ -893,7 +904,9 @@ export function main(argv) {
 
   if (asJson) {
     // No ornament and no colour — this is the entry point for CI, not for the eye.
-    printJson("doctor", { ok, root, next: nextStep(rows, cli.dir), checks: rows });
+    // A floor above this build is a failed `config` row like any unreadable
+    // file, and the refusal keys beside the verdict name it (TL-772).
+    printJson("doctor", { ok, root, next: nextStep(rows, cli.dir), checks: rows, ...versionFloorOf(root) });
   } else {
     console.log(render(root, rows, cli.dir));
   }

@@ -230,7 +230,7 @@ if (opts.tasks) {
   // refuses with the right message and the right exit code, and handed to the
   // pass. A typo in `archived_statuses` changes what "closed" means, so slipping
   // through quietly would change the ANSWER, not the appearance.
-  const one = collectBacklog(ROOT, { modifiedFile: FILE_QUERY, config: loadConfigOrExit(ROOT) });
+  const one = collectBacklog(ROOT, { modifiedFile: FILE_QUERY, config: loadConfigOrExit(ROOT, { jsonKind: opts.json ? "task-list" : null }) });
   COLLECTED = [one];
 }
 

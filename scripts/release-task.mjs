@@ -97,7 +97,7 @@ export function run(argv) {
     if (!isBacklogDirRefusal(e)) throw e;
     return refuse(e.message, e.details || [], BACKLOG_DIR_REFUSAL_EXIT, BACKLOG_DIR_REFUSAL_KIND);
   }
-  const config = loadConfigOrExit(root);
+  const config = loadConfigOrExit(root, { jsonKind: wantsJson ? "task-release" : null, payload: { actorSource } });
   // A `--status` outside the vocabulary, or an archived one, is a value typed
   // into a correctly built call: a refusal (1), not a usage error, with the
   // same two kinds `handoff` answers (TL-574, TL-635), because both commands

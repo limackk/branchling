@@ -608,7 +608,7 @@ export function run(argv) {
     if (!isBacklogDirRefusal(e)) throw e;
     return answerBacklogDirRefusal(e, { command: N + " handoff", jsonKind: plan.json ? "task-handoff" : null, hints: [N + " handoff --help"], payload: { id: plan.id, actorSource } });
   }
-  const config = loadConfigOrExit(root);
+  const config = loadConfigOrExit(root, { jsonKind: plan.json ? "task-handoff" : null, payload: { id: plan.id, actorSource } });
 
   // Every vocabulary check happens here, before the task is even looked up: a
   // typo in a role is wrong whatever the task says, and a handoff to a role

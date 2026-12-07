@@ -1033,7 +1033,7 @@ async function run(argv, io = {}) {
   }
 
   const root = resolveBacklogDirOrExit({ dir: plan.dir || undefined, moduleDir: __dirname, jsonKind: plan.json ? "verification-run" : null }, N + " done").root;
-  const config = loadConfigOrExit(root);
+  const config = loadConfigOrExit(root, { jsonKind: plan.json ? "verification-run" : null });
   const tasksDir = backlogPaths(root).tasksDir;
 
   // A role outside the project's vocabulary is a bad ARGUMENT, wrong whatever

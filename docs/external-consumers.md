@@ -529,6 +529,21 @@ verdict: `audit` with a finding and `docs-drift` with a flagged document exit
 1 and answer `ok: false` with `refusalKind: null`, which is a finding, not a
 refusal.
 
+**A backlog newer than the installed release is a refusal of its own**
+(TL-772). A config.yaml whose `requires_version:` is above what the running
+release reads is refused by every command that reads the configuration, with
+exit `1`. Under `--json` the answer is the command's own kind — `query --json`
+a `task-list`, `show --json` a `task-show`, `done --dry-run --json` a
+`verification-run` — with `ok: false`, `refusalKind: "version-floor"`, the
+sentence in `refusal`, the upgrade in `details`, the floor in
+`requiresVersion` and the running release in `version`; stderr stays empty.
+Until TL-772 this state was text on stderr with stdout empty. Branch on
+`refusalKind` and read the two versions from their keys, not from the
+sentence; both keys are null on every other answer. `doctor` and `check` keep
+their verdict shape and carry the keys beside it, and `declare` keeps its own
+refusal for this state because its `requiresVersion` already means the
+`{from, to}` of a raised floor.
+
 **`--help` says so too** (TL-549). Every command's `--help` ends with an
 `exit:` line that lists `2` (TL-572), and that line ends with
 `· 1 no backlog, or a directory named that is not one`, so a reader of one

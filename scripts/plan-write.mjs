@@ -890,7 +890,7 @@ export function runPlanInit(argv) {
   }
 
   const root = resolveBacklogDirOrExit({ dir: cli.dir, moduleDir: HERE, jsonKind: asJson ? "plan" : null }, command).root;
-  const config = loadConfigOrExit(root);
+  const config = loadConfigOrExit(root, { jsonKind: asJson ? "plan" : null });
   const paths = backlogPaths(root);
   if (existsSync(paths.planPath)) {
     const sentence = "there is already a plan — " + paths.planPath;

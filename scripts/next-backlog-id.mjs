@@ -60,7 +60,7 @@ const OWN_ROOT = resolveBacklogDirOrExit({
 }, N + " next-id").root;
 // STRICT (TL-60): this is OUR OWN configuration, not another branch's — the
 // branch scan reads filenames, not their configurations.
-const PAT = taskIdPatterns(loadConfigOrExit(OWN_ROOT).taskIdPrefix);
+const PAT = taskIdPatterns(loadConfigOrExit(OWN_ROOT, { jsonKind: process.argv.includes("--json") ? "next-id" : null }).taskIdPrefix);
 const ID_RE = new RegExp(PAT.fileNumber.source + "-");
 
 /** Numbers from a given working tree's `tasks/` directory (untracked included). */

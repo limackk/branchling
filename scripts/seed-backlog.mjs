@@ -526,7 +526,7 @@ function seedFromText(input, cli, opts) {
     }
   }
 
-  const config = loadConfigOrExit(root);
+  const config = loadConfigOrExit(root, { jsonKind: opts.json ? "seed" : null });
   const paths = backlogPaths(root);
 
   // The same gate `new` has, and for the same reason: a task written under a

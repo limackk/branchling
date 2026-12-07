@@ -423,7 +423,7 @@ export function main(argv) {
     if (!isBacklogDirRefusal(e)) throw e;
     return answerBacklogDirRefusal(e, { command: N + " pr-summary", jsonKind: opts.json ? "pr-summary" : null, hints: [`${N} pr-summary --dir <path>`] });
   }
-  const config = loadConfigOrExit(root);
+  const config = loadConfigOrExit(root, { jsonKind: opts.json ? "pr-summary" : null });
   const model = buildSummary({ root, config, base: opts.base, cost: opts.cost });
 
   if (opts.json) {

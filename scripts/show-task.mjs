@@ -346,7 +346,7 @@ export function run(argv) {
     return e.code;
   }
   const root = resolveBacklogDirOrExit({ dir: plan.dir || undefined, moduleDir: __dirname, jsonKind: plan.json ? "task-show" : null }, COMMAND).root;
-  const config = loadConfigOrExit(root);
+  const config = loadConfigOrExit(root, { jsonKind: plan.json ? "task-show" : null });
   const model = computeShow({ root, config, id: plan.id });
 
   if (!model.ok) {

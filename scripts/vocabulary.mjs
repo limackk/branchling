@@ -135,7 +135,7 @@ export function main(argv) {
     return 2;
   }
   const root = resolveBacklogDirOrExit({ dir: cli.dir || undefined, moduleDir: __dirname, jsonKind: cli.argv.includes("--json") ? "vocabulary" : null }, COMMAND).root;
-  const report = vocabularyReport(loadConfigOrExit(root));
+  const report = vocabularyReport(loadConfigOrExit(root, { jsonKind: cli.argv.includes("--json") ? "vocabulary" : null }));
   if (cli.argv.includes("--json")) printJson("vocabulary", report);
   else printLine(renderVocabulary(report));
   return 0;

@@ -412,7 +412,7 @@ export function run(argv) {
     if (!isBacklogDirRefusal(e)) throw e;
     return answerBacklogDirRefusal(e, { command: N + " ask", jsonKind: plan.json ? "task-ask" : null, payload: { id: plan.id, actorSource } });
   }
-  const config = loadConfigOrExit(root);
+  const config = loadConfigOrExit(root, { jsonKind: plan.json ? "task-ask" : null, payload: { id: plan.id, actorSource } });
   const result = askTask({
     root, config, id: plan.id, actor, question: plan.question,
     options: plan.options, recommend: plan.recommend, status: plan.status,

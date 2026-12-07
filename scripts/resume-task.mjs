@@ -632,7 +632,7 @@ export async function run(argv) {
   }
 
   const root = resolveBacklogDirOrExit({ dir: plan.dir || undefined, moduleDir: __dirname, jsonKind: plan.json ? "resume" : null }, N + " resume").root;
-  const config = loadConfigOrExit(root);
+  const config = loadConfigOrExit(root, { jsonKind: plan.json ? "resume" : null });
   const paths = backlogPaths(root);
 
   const file = findTaskFile(paths.tasksDir, config, plan.id);

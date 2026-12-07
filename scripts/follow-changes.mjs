@@ -87,7 +87,7 @@ export function run(argv) {
     return e.code;
   }
   const root = resolveBacklogDirOrExit({ dir: plan.dir || undefined, moduleDir: __dirname, jsonKind: plan.json ? "change-stream" : null, jsonLine: true }, COMMAND).root;
-  const config = loadConfigOrExit(root);
+  const config = loadConfigOrExit(root, { jsonKind: plan.json ? "change-stream" : null, jsonLine: true });
   const tasksDir = backlogPaths(root).tasksDir;
   const taskFile = config.taskId.file;
 

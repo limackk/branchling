@@ -493,7 +493,7 @@ export function main(argv) {
     if (!isBacklogDirRefusal(e)) throw e;
     return answerBacklogDirRefusal(e, { command: N + " import", jsonKind: opts.json ? "import" : null, hints: [`${N} import --from ${opts.from} --dir <path> < issues.json`] });
   }
-  const config = loadConfigOrExit(root);
+  const config = loadConfigOrExit(root, { jsonKind: opts.json ? "import" : null });
   const paths = backlogPaths(root);
 
   // The same gate `new` and `seed` have: a task written under a prefix the tree

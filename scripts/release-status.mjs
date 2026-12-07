@@ -1104,7 +1104,7 @@ export function run(argv) {
     if (!isBacklogDirRefusal(e)) throw e;
     return answerBacklogDirRefusal(e, { command: cmd, jsonKind: wantsJson ? "release-status" : null, hints: [cmd + " --help"] });
   }
-  const config = loadConfigOrExit(root);
+  const config = loadConfigOrExit(root, { jsonKind: wantsJson ? "release-status" : null });
   const filter = resolveFilter(opts, config.deployTargets);
   if (!filter.ok) return refuse(cmd, filter, wantsJson);
   const planned = checkReleaseFlag(opts, config.releases);

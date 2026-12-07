@@ -337,7 +337,7 @@ export function run(argv) {
     if (!isBacklogDirRefusal(e)) throw e;
     return refuse(e.message, e.details || [], BACKLOG_DIR_REFUSAL_EXIT, BACKLOG_DIR_REFUSAL_KIND);
   }
-  const config = loadConfigOrExit(root);
+  const config = loadConfigOrExit(root, { jsonKind: wantsJson ? "release-record" : null, payload: { actorSource } });
   const selection = selectRecordedRef({ targets: config.deployTargets, target: opts.target, stage: opts.stage, ref: opts.ref });
   if (!selection.ok) return refuse(selection.message, selection.details, selection.code, selection.kind);
   const repo = repoRoot(root);

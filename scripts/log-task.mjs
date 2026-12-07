@@ -561,11 +561,9 @@ export function run(argv) {
     return 2;
   }
 
-  const root = resolveBacklogDirOrExit({
-    dir: plan.dir || undefined, moduleDir: __dirname,
-    jsonKind: plan.json ? (plan.openQuestions ? "open-questions" : plan.records ? "task-ledger" : "task-log") : null,
-  }, COMMAND).root;
-  const config = loadConfigOrExit(root);
+  const jsonKind = plan.json ? (plan.openQuestions ? "open-questions" : plan.records ? "task-ledger" : "task-log") : null;
+  const root = resolveBacklogDirOrExit({ dir: plan.dir || undefined, moduleDir: __dirname, jsonKind }, COMMAND).root;
+  const config = loadConfigOrExit(root, { jsonKind });
   const paths = backlogPaths(root);
 
   if (plan.openQuestions) {

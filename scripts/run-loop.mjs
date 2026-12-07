@@ -1811,7 +1811,7 @@ export async function run(argv) {
     }
     return 0;
   }
-  const config = loadConfigOrExit(root);
+  const config = loadConfigOrExit(root, { jsonKind: plan.json ? "run" : null });
   // A role in the map that the project does not declare is a typo, and it fails
   // BEFORE the loop starts: found in the middle of a run it would have wasted
   // every task up to it (third law — the map is the user's layer, the vocabulary

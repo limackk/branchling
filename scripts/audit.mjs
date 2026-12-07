@@ -567,7 +567,7 @@ export function main(argv, today = todayStamp()) {
     if (!isBacklogDirRefusal(e)) throw e;
     return answerBacklogDirRefusal(e, { command: N + " audit", jsonKind: opts.json ? "audit" : null, hints: [`${N} audit --dir <path>`] });
   }
-  const config = loadConfigOrExit(root);
+  const config = loadConfigOrExit(root, { jsonKind: opts.json ? "audit" : null });
   const tasks = readTaskRecords(backlogPaths(root).tasksDir, config.taskId.file);
   const history = readAllHistory(root);
   const report = auditBacklog({ tasks, history, config, since: opts.since, today });

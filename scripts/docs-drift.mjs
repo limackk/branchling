@@ -514,7 +514,7 @@ export function main(argv) {
     if (!isBacklogDirRefusal(e)) throw e;
     return answerBacklogDirRefusal(e, { command: N + " docs-drift", jsonKind: opts.json ? "docs-drift" : null, hints: [`${N} docs-drift --dir <path>`] });
   }
-  const config = loadConfigOrExit(backlog);
+  const config = loadConfigOrExit(backlog, { jsonKind: opts.json ? "docs-drift" : null });
   const paths = backlogPaths(backlog);
   // This command reads the same document set as `check --docs`; outside git,
   // neither may infer that the backlog's parent belongs to the project.

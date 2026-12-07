@@ -31,7 +31,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { resolveActorReport } from "./actor.mjs";
-import { ConfigError, formatConfigError, loadConfig } from "./config.mjs";
+import { ConfigError, formatConfigError, loadConfig, versionFloorRefusal } from "./config.mjs";
 import { statedActorRefusal, recordCreation } from "./history.mjs";
 import { withBacklogMutex } from "./lock.mjs";
 import { editPlanText, newPlanErrors, waveTargetProblem } from "./plan-write.mjs";
@@ -824,6 +824,15 @@ export async function main(argv) {
     config = loadConfig(root);
   } catch (e) {
     if (!(e instanceof ConfigError)) throw e;
+    // A floor above this build is the refusal every command gives it (TL-772);
+    // any other unreadable configuration stays `invalid-config`.
+    const floor = versionFloorRefusal(e);
+    if (floor) {
+      return refuse({
+        code: 1, refusalKind: floor.refusalKind, message: floor.refusal, details: floor.details,
+        payload: { requiresVersion: floor.requiresVersion, version: floor.version }, text: formatConfigError(e),
+      });
+    }
     return refuse({
       code: 1, refusalKind: "invalid-config", message: e.headline + " — " + e.configPath,
       details: e.problems.slice(), text: formatConfigError(e),

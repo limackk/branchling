@@ -344,7 +344,7 @@ export function main(argv, io = {}) {
   const asJson = rest.includes("--json");
   const withRepairs = rest.includes("--repairs");
   const root = resolveBacklogDirOrExit({ dir: cli.dir, jsonKind: asJson ? "red-owners" : null }, N + " red").root;
-  const config = loadConfigOrExit(root);
+  const config = loadConfigOrExit(root, { jsonKind: asJson ? "red-owners" : null });
   const repo = repoRoot(root);
 
   // THE REPORT COMES FROM ONE OF THREE PLACES, and the order is the order of

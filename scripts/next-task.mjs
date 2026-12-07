@@ -1051,7 +1051,7 @@ export function run(argv) {
   // call would hand out, and a real call would hand out nothing.
   const stop = stopRequestInForce(root);
   if (stop) return refuseStopRequested(plan, actorSource, root, stop);
-  const config = loadConfigOrExit(root);
+  const config = loadConfigOrExit(root, { jsonKind: plan.json ? "task-take" : null, payload: { taken: false, actorSource } });
 
   // `--plan` is settled BEFORE the scan and before any claim (TL-183): a caller
   // who asked for an order, got the priority queue instead and was told nothing

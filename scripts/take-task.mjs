@@ -805,7 +805,7 @@ export function run(argv) {
     if (!isBacklogDirRefusal(e)) throw e;
     return answerBacklogDirRefusal(e, { command: N + " take", jsonKind: plan.json ? "task-take" : null, hints: [N + " take --help"], payload: { taken: false, id: plan.id, actorSource } });
   }
-  const config = loadConfigOrExit(root);
+  const config = loadConfigOrExit(root, { jsonKind: plan.json ? "task-take" : null, payload: { taken: false, id: plan.id, actorSource } });
 
   // A role outside the project's vocabulary is a bad ARGUMENT — wrong whatever
   // the task says — so it fails with the other usage errors, exactly like a

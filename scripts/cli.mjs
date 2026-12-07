@@ -35,7 +35,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { PRODUCT_NAME as N, PRODUCT_VERSION } from "./product.mjs";
-import { ConfigError, formatConfigError, loadConfig } from "./config.mjs";
+import { ConfigError, formatConfigError, loadConfig, versionFloorRefusal } from "./config.mjs";
 import { printJson } from "./json-envelope.mjs";
 import { MARK, color, failure, plainChildEnv, plural } from "./ui.mjs";
 import { CHECK_GUARDS, effectiveSeverity, guardsForRun } from "./check-guards.mjs";
@@ -2916,6 +2916,18 @@ function runCheck(args) {
     config = loadConfig(root);
   } catch (e) {
     if (!(e instanceof ConfigError)) throw e;
+    // A floor above this build keeps the verdict shape under `--json`, as no
+    // backlog does: the failed pseudo-guard `config`, and the refusal beside
+    // it (TL-772). Every other configuration problem stays text.
+    const floor = plan.json ? versionFloorRefusal(e) : null;
+    if (floor) {
+      printJson("check", {
+        root, failed: ["config"],
+        guards: [{ name: "config", severity: "gate", ok: false, exit: 1, output: formatConfigError(e, N) }],
+        ...floor,
+      });
+      return 1;
+    }
     console.error(formatConfigError(e, N));
     // The guards do not run: their answers computed under a configuration that
     // could not be read would be answers to a different question.

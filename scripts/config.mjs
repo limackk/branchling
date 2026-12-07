@@ -35,6 +35,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 
 import { backlogPaths } from "./paths.mjs";
+import { printJson, printJsonLine } from "./json-envelope.mjs";
 import { carryGlobProblem } from "./red-before.mjs";
 import { PRODUCT_NAME, PRODUCT_VERSION } from "./product.mjs";
 import {
@@ -703,6 +704,10 @@ export class ConfigError extends Error {
     // "the vocabularies are this project's values" sends them to the wrong
     // file to fix the right problem.
     this.remedy = info.remedy || null;
+    // `{required, running}` when the file's floor is above this build (TL-586),
+    // so a caller answering in an envelope can name both versions as keys
+    // instead of parsing them out of the sentence (TL-772).
+    this.requirement = info.requirement || null;
   }
 }
 
@@ -738,17 +743,57 @@ export function formatConfigError(err, product = PRODUCT_NAME) {
  * of them to be left with a bare exception. Exit code 1: this is not a usage
  * error (the flags are fine), it is a refusal to work on data that cannot be
  * read.
+ *
+ * `opts` also takes `jsonKind`, `jsonLine` and `payload`, the ones the command
+ * gave its backlog resolution: under `--json` a floor above this build is then
+ * answered in that kind (TL-772, `answerConfigError`).
  */
 export function loadConfigOrExit(root, opts = {}) {
   try {
     return loadConfig(root, opts);
   } catch (e) {
-    if (e instanceof ConfigError) {
-      console.error(formatConfigError(e));
-      process.exit(1);
-    }
+    if (e instanceof ConfigError) process.exit(answerConfigError(e, opts));
     throw e;
   }
+}
+
+/** The `refusalKind` of a floor above this build, from every command (TL-772). */
+export const VERSION_FLOOR_REFUSAL_KIND = "version-floor";
+
+/**
+ * The refusal keys of a floor above this build, for any kind, or null when the
+ * error is not that refusal. `version` is the release that refused — null on an
+ * install that cannot say which — and `requiresVersion` the floor it refused.
+ */
+export function versionFloorRefusal(err) {
+  if (!(err instanceof ConfigError) || !err.requirement) return null;
+  return {
+    ok: false,
+    refusalKind: VERSION_FLOOR_REFUSAL_KIND,
+    refusal: err.headline,
+    details: [err.configPath, ...err.problems, ...(err.remedy || []).map((l) => l.trim())],
+    requiresVersion: err.requirement.required,
+    version: err.requirement.running,
+  };
+}
+
+/**
+ * Say a configuration that will not load in the shape the caller asked for,
+ * and return the exit code (TL-772) — `answerBacklogDirRefusal` for the next
+ * state along.
+ *
+ * Under `--json` (`jsonKind` set) a floor above this build is the command's
+ * OWN kind with `ok: false` and `refusalKind: "version-floor"` on stdout, and
+ * nothing on stderr: until then it was text on stderr with stdout empty, which
+ * a consumer cannot tell from a crash. Every other configuration problem keeps
+ * the text it had, under `--json` too. `payload` carries keys the kind
+ * declares beyond the refusal, as it does for the no-backlog answer.
+ */
+export function answerConfigError(err, { jsonKind = null, jsonLine = false, payload = {} } = {}) {
+  const floor = jsonKind ? versionFloorRefusal(err) : null;
+  if (floor) (jsonLine ? printJsonLine : printJson)(jsonKind, { ...payload, ...floor });
+  else console.error(formatConfigError(err));
+  return 1;
 }
 
 /** `releases` as entries: the parsed file gives `{name, ref}`, DEFAULTS names. */
@@ -783,6 +828,7 @@ export function loadConfig(root, opts = {}) {
           problems: parsed.problems,
           headline: req ? req.headline : "cannot read the backlog configuration",
           remedy: req ? req.remedy : parsed.newerKeys.length ? NEWER_KEY_REMEDY : null,
+          requirement: req ? { required: req.required, running: req.running } : null,
         }
       );
     }

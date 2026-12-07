@@ -1441,7 +1441,7 @@ export function run(argv) {
   }
 
   const root = resolveBacklogDirOrExit({ dir: cli.dir || undefined, moduleDir: HERE, jsonKind: plan.json ? "instructions" : null }, N + " instructions").root;
-  const config = loadConfigOrExit(root);
+  const config = loadConfigOrExit(root, { jsonKind: plan.json ? "instructions" : null });
 
   if (plan.updateNudge) {
     const lines = ensureNudge(root);

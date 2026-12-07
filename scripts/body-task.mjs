@@ -381,7 +381,7 @@ export async function run(argv) {
     if (!isBacklogDirRefusal(e)) throw e;
     return answerBacklogDirRefusal(e, { command: COMMAND, jsonKind: plan.json ? "task-body" : null, hints: [COMMAND + " --help"], payload: { id: plan.id, actorSource } });
   }
-  const config = loadConfigOrExit(root);
+  const config = loadConfigOrExit(root, { jsonKind: plan.json ? "task-body" : null, payload: { id: plan.id, actorSource } });
 
   const result = writeBody({ root, config, id: plan.id, body: input.text, actor, reason: plan.reason, base: plan.base });
   if (!result.ok) {
