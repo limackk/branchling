@@ -560,6 +560,9 @@ export const KINDS = {
     // `"contract-approved-by-executor"` an approver who closes, owns or held
     // the task since the seal (TL-756).
     seal: null,
+    // The PATH `--entries-path` gave every entry (TL-769), or null without
+    // the flag: then the entries ran on the CLI's own PATH.
+    entriesPath: null,
     refusalKind: null, refusal: null, details: [],
   },
   // `seal --json` (TL-747). `seal` is `{ commit, digest, actor, ts, trunk }`:

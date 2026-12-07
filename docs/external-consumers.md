@@ -161,6 +161,12 @@ a human sentence; it answers `removed: false`. `hooks` never resolves a
 backlog, so it never meets the no-backlog state; `skills install --json`
 refuses it as a `skills-install` with `refusalKind: "no-backlog"`.
 
+**Added to `verification-run` by TL-769.** `entriesPath` is the PATH
+`done --entries-path <PATH>` gave every contract entry, and null without the
+flag, when the entries ran on the CLI's own PATH. A consumer that passes the
+flag reads it back to know the installed release honoured it; `done --help
+--json` lists the flag as well. Its use is under "The writing commands".
+
 **Moved into the envelope by TL-528.** `decide --json` and `where --json` used
 to print a bare object. Their payload keys are unchanged, and the root now
 carries `schemaVersion` and `kind` beside them. One shape did change: a
@@ -612,7 +618,7 @@ Common to all of them:
 | `release <ID>` | `--reason` | `task-release` |
 | `ask <ID>` | `--question`; `--recommend` once `--option` is given | `task-ask` |
 | `decide <ID>` | `--reason` (any text: `--reason=<text>` or `--reason -- <text>` for one starting with `-`), or `--resolves <event id> --choose <n>`; `--require-actor` refuses (`actor-required`, exit 1) rather than record the default actor; `actorSource` says where the actor came from | `task-decide` |
-| `done <ID>` | nothing — the verification contract runs; `--reason` for an archived status that requires one | `verification-run` |
+| `done <ID>` | nothing — the verification contract runs; `--reason` for an archived status that requires one; `--entries-path <PATH>` for the PATH the entries get (TL-769) | `verification-run` |
 | `seal <ID>` | a stated `--actor`; the contract committed at `HEAD`, on the trunk | `task-seal` |
 | `amend <ID>` | `--reason` and a stated `--actor` that is not the task's owner | `task-amend` |
 | `declare releases <name>` | `--reason` | `vocabulary-declare` |
@@ -623,6 +629,23 @@ Common to all of them:
 | `seed` | a plan as JSON on stdin | `seed` |
 | `import --from github` | issues as JSON on stdin | `import` |
 | `import --from jira` | a Jira Cloud REST API v3 search response on stdin — one page or an array of pages; `--status <from>=<to>` maps a workflow status by name, `--priority <from>=<to>` a priority onto one of `priorities:` | `import` |
+
+**A PATH for the entries that the CLI does not use (TL-769).** A consumer
+that runs a contract against an audited tree with that tree's own tools —
+its `node_modules/.bin` first on PATH, as the tree's own CI would have it —
+passes that PATH as `done <ID> --entries-path <PATH>` (with or without
+`--dry-run`), and starts the CLI itself on a PATH without the tree's bins.
+Every entry then runs with PATH set to the value, while every program the
+CLI starts for itself (git, and node by `process.execPath` for its own
+scripts) is looked up on the PATH the CLI was started with. Handed as the
+CLI's own PATH instead, a bin in the tree named `git` would run in the
+CLI's place, where it could decide what the verdict says. The answer's
+`entriesPath` is the value the entries got, null without the flag. The
+interpreter is the caller's half: `#!/usr/bin/env node` resolves before any
+CLI code runs, so a consumer that must not run the tree's `node` starts the
+CLI as `<absolute node> <absolute bin/branchling.mjs>`. It is a flag rather than
+an environment variable because a variable would be inherited by an entry
+that itself runs the CLI, and apply there again unasked.
 
 `<command> --help --json` describes each command's flags, which are required,
 and which draw on a vocabulary — with that project's values — so an interface

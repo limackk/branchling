@@ -140,7 +140,7 @@ const CONFIRM_WORD = "confirm";
 // Pure helpers
 // ──────────────────────────────────────────────────────────────────────────
 
-const FLAGS = ["--dir", "--dry-run", "--base", "--json", "--actor", "--role", "--status", "--confirm-manual", "--reason", "--verbose"];
+const FLAGS = ["--dir", "--dry-run", "--base", "--json", "--actor", "--role", "--status", "--confirm-manual", "--reason", "--verbose", "--entries-path"];
 
 /** PURE — resolves `done`'s arguments. Throws on a usage error. */
 export function parseDoneArgs(args) {
@@ -157,6 +157,7 @@ export function parseDoneArgs(args) {
   let role = null;
   let verbose = false;
   let base = null;
+  let entriesPath = null;
 
   let literal = false;
   for (let i = 0; i < args.length; i++) {
@@ -174,6 +175,14 @@ export function parseDoneArgs(args) {
     if (!literal && a === "--base") {
       base = args[++i] || null;
       if (!base || base.startsWith("-")) throw new Error("`--base` with no revision");
+      continue;
+    }
+    // A flag and not an environment variable (TL-769): a variable would be
+    // inherited by an entry that itself runs this tool and apply there again,
+    // unasked; a flag applies to the one run it is written on.
+    if (!literal && a === "--entries-path") {
+      entriesPath = args[++i];
+      if (!entriesPath || entriesPath.startsWith("-")) throw new Error("`--entries-path` with no value");
       continue;
     }
     if (!literal && a === "--role") {
@@ -215,7 +224,7 @@ export function parseDoneArgs(args) {
     throw new Error("`--base` needs `--dry-run`\n" +
       "A real closing runs the task's `kind: red` entries at the commit its seal names, never at a base chosen at closing time.");
   }
-  return { id, dir, dryRun, json, actor, role, status, confirmManual, reason, verbose, base };
+  return { id, dir, dryRun, json, actor, role, status, confirmManual, reason, verbose, base, entriesPath };
 }
 
 /** The task file for an id, or null. */
@@ -530,6 +539,23 @@ function runBash(command, cwd, capture, observeCoverage = false) {
 }
 
 /**
+ * The environment an entry runs in, its PATH replaced by `--entries-path`
+ * (TL-769). Only the entry's copy changes: every program the CLI starts for
+ * itself keeps the PATH the CLI was started with, so a tree's own bins can be
+ * first for the contract without running in the CLI's place. Every spelling of
+ * the key goes first — Windows names it `Path`, and two spellings side by side
+ * would leave to the child which one it reads. `null` changes nothing.
+ */
+export function withEntriesPath(env, entriesPath) {
+  if (entriesPath == null) return env;
+  for (const key of Object.keys(env)) {
+    if (key.toUpperCase() === "PATH") delete env[key];
+  }
+  env.PATH = entriesPath;
+  return env;
+}
+
+/**
  * Run one shell command without blocking Node's signal handlers.
  *
  * On POSIX the shell leads a fresh process group, so an abort reaches the
@@ -537,10 +563,10 @@ function runBash(command, cwd, capture, observeCoverage = false) {
  * is deliberate: a descendant that catches SIGTERM must not outlive the audit
  * whose operator just stopped it.
  */
-function runBashAsync(command, cwd, capture, observeCoverage = false, signal = null, extraEnv = null) {
+function runBashAsync(command, cwd, capture, observeCoverage = false, signal = null, extraEnv = null, entriesPath = null) {
   return new Promise((resolve) => {
     const started = Date.now();
-    const env = { ...process.env, ...(extraEnv || {}) };
+    const env = withEntriesPath({ ...process.env, ...(extraEnv || {}) }, entriesPath);
     delete env.NODE_TEST_CONTEXT;
     const coverageDir = observeCoverage ? mkdtempSync(join(tmpdir(), "contract-coverage-")) : null;
     if (coverageDir) env.NODE_V8_COVERAGE = coverageDir;
@@ -652,7 +678,10 @@ function runBashAsync(command, cwd, capture, observeCoverage = false, signal = n
  * run uses it to mark every command it starts, so that a `check --proofs`
  * inside one of them knows it is nested (TL-565).
  *
- * @param {{capture?: boolean, manual?: function, before?: function, after?: function, signal?: AbortSignal, env?: function, keepGoing?: boolean}} opts
+ * `entriesPath` (TL-769), when not null, is the PATH every entry gets in place
+ * of the one this process has; this process's own children keep its PATH.
+ *
+ * @param {{capture?: boolean, manual?: function, before?: function, after?: function, signal?: AbortSignal, env?: function, keepGoing?: boolean, entriesPath?: string|null}} opts
  * @returns {Promise<{results: Array<object>, failed: object|null, interrupted: boolean}>}
  */
 export async function runContract(entries, cwd, opts = {}) {
@@ -674,7 +703,7 @@ export async function runContract(entries, cwd, opts = {}) {
     if (opts.before) opts.before(e, i);
     const r = await runBashAsync(e.bash, cwd, opts.capture,
       Boolean(opts.observeCoverage && coverageObservable(e)), opts.signal || null,
-      opts.env ? opts.env(e) : null);
+      opts.env ? opts.env(e) : null, opts.entriesPath ?? null);
     const row = { id: e.id, kind: "bash", contractKind: e.kind || null, command: e.bash, ok: r.ok, exitCode: r.exitCode, ms: r.ms };
     // Coverage is private runner evidence. It feeds the compact capability
     // reading below rather than inflating `done --json` with every loaded file.
@@ -957,7 +986,7 @@ async function runAtBase(plan, config, entries, cwd, at = { rev: plan.base, sour
       (files.carried.length === 1 ? "" : "s") + " carried" +
       (files.removed.length ? ", " + files.removed.length + " removed" : ""));
     run = await runContract(entries.filter(selected), tree.path, {
-      capture: true, keepGoing: true, signal: controller.signal,
+      capture: true, keepGoing: true, signal: controller.signal, entriesPath: plan.entriesPath,
     });
   } finally {
     for (const s of SIGNALS) process.removeListener(s, onSignal);
@@ -1005,7 +1034,7 @@ function refuse(plan, headline, details, results, reason) {
   if (plan.json) {
     printJson("verification-run", {
       task: plan.id, ok: false, closed: false, dryRun: plan.dryRun, actorSource: plan.actorSource || null,
-      seal: plan.seal || null,
+      seal: plan.seal || null, entriesPath: plan.entriesPath,
       refusalKind: reason, refusal: headline, details: details || [],
       entries: results || [], redBefore: plan.redBefore || null,
     });
@@ -1330,6 +1359,7 @@ async function run(argv, io = {}) {
   const { results, failed, interrupted } = await runContract(entries, cwd, {
     capture,
     observeCoverage: true,
+    entriesPath: plan.entriesPath,
     before: (e, i) => log(plan.json, tagOf(e, i) + "bash: " + e.bash),
     after: (e, r) => {
       log(plan.json, "  " + OKM + " passed (" + r.ms + " ms" + suppressedNote(r.output) + ")");
@@ -1760,6 +1790,7 @@ function answer(plan, results, extra) {
     dryRun: plan.dryRun,
     actorSource: plan.actorSource || null,
     seal: plan.seal || null,
+    entriesPath: plan.entriesPath,
     entries: results.map(({ coverageObserved, executedFiles, ...entry }) => entry),
     redBefore: plan.redBefore || null,
     ...extra,

@@ -8,15 +8,15 @@ epic: "Proof core"
 release: ""                        # the release it is PLANNED for (a value from `releases:` in config.yaml). Empty = none
 target: []                         # the deploy targets in ANOTHER repository it ships from (`deploy_targets` with `repository:`). Empty = none
 priority: P3
-status: pending                    # pending | in_progress | blocked | done | cancelled
-owner: unassigned
+status: done  # pending | in_progress | blocked | done | cancelled
+owner: agent:claude
 role: ""                           # WHO MAY take it (a value from `roles:` in config.yaml); `owner:` is who holds it NOW. Empty = anybody
 executor: ""                       # human | agent — WHICH SPECIES may be HANDED it. `next` and `run` skip what they are not; `take <ID>` still works. Empty = either
 conflict_group: []                 # the AREA it touches (e.g. a module): `next` and `run` hold it back while a task of the same group is in progress. Empty = `conflict_group_from`, or none
 estimate: 4h
 confidence: medium                 # how much you trust the estimate
 created: 2026-11-26
-updated: 2026-11-26
+updated: 2026-12-07
 blocked_by: []                     # ids of tasks that MUST be closed before this one starts
 blocks: []                         # ids this task will unblock
 related_docs: []                   # paths relative to the repository root
@@ -50,6 +50,6 @@ Alternatives considered: (a) the CLI resolves its helpers once, from its own PAT
 
 ## Acceptance criteria
 
-- [ ] done --entries-path gives the entries that PATH while the CLI starts none of a tree's bins, the envelope says which PATH the entries got, and without the option the tree's git is still detected in the CLI's place [proof: entries-path]
-- [ ] the external consumer contract documents --entries-path and the entriesPath key [proof: consumers-doc]
-- [ ] the full suite stays green [proof: suite]
+- [x] done --entries-path gives the entries that PATH while the CLI starts none of a tree's bins, the envelope says which PATH the entries got, and without the option the tree's git is still detected in the CLI's place [proof: entries-path]
+- [x] the external consumer contract documents --entries-path and the entriesPath key [proof: consumers-doc]
+- [x] the full suite stays green [proof: suite]
